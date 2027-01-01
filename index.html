@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#059669" />
+  <title>CAKEP — Catatan Keuangan Pribadi</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+
+  <!-- LAYAR KUNCI & SETUP API -->
+  <div id="auth-screen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <img src="./icon.svg" alt="Logo CAKEP" class="auth-logo" />
+        <div>
+          <h1>CAKEP</h1>
+          <p>Catatan Keuangan Pribadi</p>
+        </div>
+      </div>
+
+      <form id="auth-form" autocomplete="off">
+        <div class="field">
+          <label for="auth-url">Web App URL Apps Script (/exec)</label>
+          <input id="auth-url" type="url" required placeholder="https://script.google.com/macros/s/.../exec" />
+        </div>
+
+        <div class="field">
+          <label for="auth-pin">PIN Keluarga</label>
+          <div class="input-with-btn">
+            <input id="auth-pin" type="password" inputmode="numeric" required placeholder="Masukkan PIN" />
+            <button type="button" id="auth-toggle-pin" class="btn-inline" aria-label="Tampilkan PIN">Lihat</button>
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="auth-remember" type="checkbox" />
+          <span>Simpan PIN di perangkat ini</span>
+        </label>
+
+        <div id="auth-error" class="alert alert-error hidden"></div>
+        <div id="auth-status" class="status-text hidden"></div>
+
+        <button id="auth-submit" type="submit" class="btn btn-primary btn-block">Masuk ke CAKEP</button>
+      </form>
+
+      <p class="auth-hint">URL API dan PIN hanya tersimpan di browser perangkat ini, tidak pernah ditulis ke dalam kode repositori.</p>
+    </div>
+  </div>
+
+  <!-- SHELL UTAMA -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Sidebar (Tablet Landscape / Desktop) -->
+    <aside id="sidebar-nav" class="sidebar">
+      <div class="sidebar-brand">
+        <img src="./icon.svg" alt="Logo CAKEP" />
+        <div>
+          <strong>CAKEP</strong>
+          <span>Keuangan Pribadi</span>
+        </div>
+      </div>
+      <nav class="nav-list">
+        <button class="nav-item active" data-nav="dashboard">
+          <span class="nav-ico">⌂</span><span>Beranda</span>
+        </button>
+        <button class="nav-item" data-nav="input">
+          <span class="nav-ico">＋</span><span>Catat &amp; Scan</span>
+        </button>
+        <button class="nav-item" data-nav="riwayat">
+          <span class="nav-ico">≡</span><span>Riwayat &amp; MoM</span>
+        </button>
+        <button class="nav-item" data-nav="pos-khusus">
+          <span class="nav-ico">◎</span><span>Saving &amp; Hutang</span>
+        </button>
+        <button class="nav-item" data-nav="arsip">
+          <span class="nav-ico">▤</span><span>Arsip Struk</span>
+        </button>
+        <button class="nav-item" data-nav="settings">
+          <span class="nav-ico">⚙</span><span>Pengaturan</span>
+        </button>
+      </nav>
+      <div class="sidebar-footer">
+        <button id="sidebar-lock" class="btn btn-ghost btn-block btn-sm">Kunci Aplikasi</button>
+      </div>
+    </aside>
+
+    <!-- Area Konten -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h2 id="page-title">Beranda</h2>
+        </div>
+        <div class="topbar-controls">
+          <select id="year-select" class="ctrl-select" aria-label="Pilih tahun"></select>
+          <select id="month-select" class="ctrl-select" aria-label="Pilih bulan"></select>
+          <button id="btn-sync" class="btn-icon" title="Sinkron ulang data" aria-label="Sinkron ulang">↻</button>
+          <button id="btn-quick-scan" class="btn btn-primary btn-sm desktop-only">Scan Struk</button>
+          <button id="btn-lock" class="btn-icon mobile-only" title="Kunci aplikasi" aria-label="Kunci aplikasi">🔒</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- VIEW 1: BERANDA -->
+        <section id="view-dashboard" class="view">
+          <div id="dash-kpis" class="kpi-grid"></div>
+
+          <div class="section-label">Saldo Akumulasi (Sepanjang Waktu)</div>
+          <div id="dash-kumulatif" class="kumulatif-grid"></div>
+
+          <div class="charts-grid">
+            <div class="card">
+              <div class="card-head">
+                <h3>Pemasukan vs Pengeluaran</h3>
+                <span class="muted" id="chart-year-label"></span>
+              </div>
+              <div class="chart-box">
+                <canvas id="chart-cashflow"></canvas>
+                <div id="chart-cashflow-fallback" class="chart-fallback hidden"></div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <h3>Komposisi Pengeluaran</h3>
+                <span class="muted" id="chart-period-label"></span>
+              </div>
+              <div class="chart-box">
+                <canvas id="chart-expense"></canvas>
+                <div id="chart-expense-fallback" class="chart-fallback hidden"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Transaksi Terbaru</h3>
+              <button class="btn-link" data-nav="riwayat">Lihat semua →</button>
+            </div>
+            <div id="dash-recent" class="tx-list"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: CATAT & SCAN STRUK -->
+        <section id="view-input" class="view hidden">
+          <div class="seg-tabs">
+            <button class="seg-btn active" data-input-mode="manual">Catat Manual</button>
+            <button class="seg-btn" data-input-mode="scan">Scan Struk (AI)</button>
+            <button class="seg-btn" data-input-mode="json">Tempel JSON</button>
+          </div>
+
+          <!-- Mode Manual -->
+          <div id="panel-manual" class="card">
+            <form id="manual-form">
+              <div class="form-grid-2">
+                <div class="field">
+                  <label for="m-menu">Menu Transaksi</label>
+                  <select id="m-menu" required>
+                    <option value="pengeluaran">Pengeluaran</option>
+                    <option value="pemasukan">Pemasukan</option>
+                    <option value="saving">Saving / Tabungan</option>
+                    <option value="hutang">Hutang</option>
+                    <option value="piutang">Piutang</option>
+                  </select>
+                </div>
+                <div class="field" id="m-arah-wrap">
+                  <label for="m-arah">Arah Arus</label>
+                  <select id="m-arah" required></select>
+                </div>
+                <div class="field">
+                  <label for="m-cat">Pos / Sub-Pos</label>
+                  <select id="m-cat" required></select>
+                </div>
+                <div class="field">
+                  <label for="m-tanggal">Tanggal</label>
+                  <input id="m-tanggal" type="date" required />
+                </div>
+                <div class="field">
+                  <label for="m-jumlah">Nominal (Rp)</label>
+                  <input id="m-jumlah" type="text" inputmode="numeric" required placeholder="0" />
+                  <small id="m-jumlah-preview" class="muted">Rp 0</small>
+                </div>
+                <div class="field">
+                  <label for="m-uraian">Uraian / Toko / Keperluan</label>
+                  <input id="m-uraian" type="text" placeholder="Contoh: Belanja bulanan / Gaji / Cicilan" />
+                </div>
+              </div>
+
+              <div id="m-pihak-wrap" class="form-grid-2 hidden">
+                <div class="field">
+                  <label for="m-pihak">Pihak (Kreditur / Peminjam)</label>
+                  <input id="m-pihak" type="text" placeholder="Nama orang / bank / koperasi" />
+                </div>
+                <div class="field">
+                  <label for="m-jatuh-tempo">Jatuh Tempo (Opsional)</label>
+                  <input id="m-jatuh-tempo" type="date" />
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="m-keterangan">Keterangan Tambahan</label>
+                <textarea id="m-keterangan" rows="2" placeholder="Catatan opsional..."></textarea>
+              </div>
+
+              <button id="m-submit" type="submit" class="btn btn-primary btn-block">Simpan Transaksi</button>
+            </form>
+          </div>
+
+          <!-- Mode Scan Otomatis -->
+          <div id="panel-scan" class="card hidden">
+            <div class="card-head">
+              <h3>Scan Struk Multi-Foto</h3>
+              <span class="badge badge-emerald">Maks. 4 foto</span>
+            </div>
+            <p class="muted small">Untuk struk panjang, foto dari atas ke bawah dengan overlap 2–3 baris antar potongan agar AI bisa menggabungkan dan membuang baris duplikat.</p>
+
+            <label for="scan-file-input" class="dropzone" id="scan-dropzone">
+              <span class="dropzone-ico">📷</span>
+              <strong>Ambil / Pilih Foto Struk</strong>
+              <span class="muted small">Otomatis dikompres di perangkat sebelum dikirim</span>
+            </label>
+            <input id="scan-file-input" type="file" accept="image/*" multiple class="hidden" />
+
+            <div id="scan-photo-list" class="photo-grid"></div>
+            <div id="scan-total-size" class="muted small"></div>
+
+            <div id="scan-status" class="alert alert-info hidden"></div>
+            <button id="btn-run-scan" type="button" class="btn btn-primary btn-block" disabled>Proses Scan AI</button>
+          </div>
+
+          <!-- Mode Tempel JSON (Hybrid) -->
+          <div id="panel-json" class="card hidden">
+            <div class="card-head">
+              <h3>Mode Hybrid: Tempel JSON</h3>
+              <span class="badge badge-sky">Via Gemini AI Plus</span>
+            </div>
+            <p class="muted small">Salin prompt di bawah, kirim bersama foto struk di chat Gemini, lalu tempel hasil JSON-nya ke sini. Foto tetap bisa dilampirkan agar ikut terarsip ke Drive.</p>
+
+            <div class="btn-row">
+              <button id="btn-copy-prompt" type="button" class="btn btn-outline">Salin Prompt Struk</button>
+              <label for="json-file-input" class="btn btn-ghost">Lampirkan Foto Arsip (Opsional)</label>
+              <input id="json-file-input" type="file" accept="image/*" multiple class="hidden" />
+            </div>
+
+            <div id="json-photo-list" class="photo-grid"></div>
+
+            <div class="field">
+              <label for="json-input">Tempel Output JSON</label>
+              <textarea id="json-input" rows="7" placeholder='{"toko":"...","tanggal":"2027-01-01","items":[...],"total_struk":0}'></textarea>
+            </div>
+
+            <div id="json-status" class="alert alert-error hidden"></div>
+            <button id="btn-parse-json" type="button" class="btn btn-primary btn-block">Baca &amp; Validasi JSON</button>
+          </div>
+
+          <!-- Editor Rincian Item & Validator Checksum (dipakai Scan & Tempel JSON) -->
+          <div id="receipt-editor" class="card hidden">
+            <div class="card-head">
+              <h3>Validasi &amp; Koreksi Hasil Struk</h3>
+              <span id="re-source-badge" class="badge badge-emerald"></span>
+            </div>
+            <div id="re-note" class="alert alert-info hidden"></div>
+
+            <div class="form-grid-2">
+              <div class="field">
+                <label for="re-toko">Nama Toko / Merchant</label>
+                <input id="re-toko" type="text" placeholder="Indomaret / Alfamart / dll." />
+              </div>
+              <div class="field">
+                <label for="re-tanggal">Tanggal Struk</label>
+                <input id="re-tanggal" type="date" />
+              </div>
+              <div class="field">
+                <label for="re-cat">Pos Pengeluaran Utama</label>
+                <select id="re-cat"></select>
+              </div>
+              <div class="field">
+                <label for="re-total-struk">Total Tercetak di Struk (Rp)</label>
+                <input id="re-total-struk" type="text" inputmode="numeric" />
+              </div>
+              <div class="field">
+                <label for="re-diskon">Diskon Total (Rp)</label>
+                <input id="re-diskon" type="text" inputmode="numeric" value="0" />
+              </div>
+              <div class="field">
+                <label for="re-pajak">Pajak / Admin / Kantong (Rp)</label>
+                <input id="re-pajak" type="text" inputmode="numeric" value="0" />
+              </div>
+            </div>
+
+            <div class="card-head subhead">
+              <h4>Rincian Barang (<span id="re-item-count">0</span>)</h4>
+              <button id="btn-add-item" type="button" class="btn btn-outline btn-sm">+ Tambah Baris</button>
+            </div>
+            <div id="re-items-list" class="items-editor-list"></div>
+
+            <div id="re-checksum-box" class="checksum-box"></div>
+
+            <div id="re-diff-actions" class="btn-row hidden">
+              <button id="btn-use-calc" type="button" class="btn btn-outline btn-sm">Samakan Total = Hitung</button>
+              <button id="btn-diff-to-tax" type="button" class="btn btn-ghost btn-sm">Selisih → Pajak/Biaya</button>
+              <button id="btn-diff-to-disc" type="button" class="btn btn-ghost btn-sm">Selisih → Diskon</button>
+            </div>
+
+            <label id="re-accept-wrap" class="checkbox-row hidden">
+              <input id="re-accept-diff" type="checkbox" />
+              <span>Tetap simpan dengan status <strong>selisih diterima</strong></span>
+            </label>
+
+            <div id="re-save-status" class="alert alert-info hidden"></div>
+
+            <div class="btn-row">
+              <button id="btn-cancel-receipt" type="button" class="btn btn-ghost">Batal</button>
+              <button id="btn-save-receipt" type="button" class="btn btn-primary grow">Simpan &amp; Arsipkan Struk</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: RIWAYAT & MOM -->
+        <section id="view-riwayat" class="view hidden">
+          <div class="card filter-card">
+            <div class="filter-grid">
+              <input id="r-search" type="search" placeholder="Cari uraian, item, pihak, catatan..." />
+              <select id="r-filter-menu">
+                <option value="">Semua Menu</option>
+                <option value="pemasukan">Pemasukan</option>
+                <option value="pengeluaran">Pengeluaran</option>
+                <option value="saving">Saving</option>
+                <option value="hutang">Hutang</option>
+                <option value="piutang">Piutang</option>
+              </select>
+              <select id="r-filter-cat">
+                <option value="">Semua Pos</option>
+              </select>
+              <button id="btn-export-csv" type="button" class="btn btn-outline btn-sm">Export CSV</button>
+            </div>
+            <div id="r-summary" class="mini-summary-bar"></div>
+          </div>
+
+          <div class="seg-tabs">
+            <button class="seg-btn active" data-r-tab="list">Daftar Transaksi</button>
+            <button class="seg-btn" data-r-tab="mom">Perbandingan MoM</button>
+          </div>
+
+          <div id="r-view-list" class="card">
+            <div id="r-list-container"></div>
+          </div>
+
+          <div id="r-view-mom" class="card hidden">
+            <div class="card-head">
+              <h3>Perbandingan Bulan ke Bulan (MoM)</h3>
+              <span id="mom-period-label" class="muted small"></span>
+            </div>
+            <div id="r-mom-container" class="table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: SAVING, HUTANG & PIUTANG -->
+        <section id="view-pos-khusus" class="view hidden">
+          <div id="pk-summary" class="kumulatif-grid"></div>
+          <p id="pk-note" class="muted small"></p>
+
+          <div class="seg-tabs">
+            <button class="seg-btn active" data-pk-tab="saving">Saving</button>
+            <button class="seg-btn" data-pk-tab="hutang">Hutang</button>
+            <button class="seg-btn" data-pk-tab="piutang">Piutang</button>
+          </div>
+
+          <div id="pk-list" class="cards-grid"></div>
+        </section>
+
+        <!-- VIEW 5: ARSIP STRUK -->
+        <section id="view-arsip" class="view hidden">
+          <div class="card filter-card">
+            <input id="a-search" type="search" placeholder="Cari nama toko atau tanggal struk..." />
+          </div>
+          <div id="a-list" class="cards-grid"></div>
+        </section>
+
+        <!-- VIEW 6: PENGATURAN -->
+        <section id="view-settings" class="view hidden">
+          <div class="settings-grid">
+            <div class="card">
+              <h3>Koneksi Backend &amp; Keamanan</h3>
+              <div class="field">
+                <label for="s-url">Web App URL (/exec)</label>
+                <input id="s-url" type="url" />
+              </div>
+              <label class="checkbox-row">
+                <input id="s-remember-pin" type="checkbox" />
+                <span>Simpan PIN di perangkat ini</span>
+              </label>
+              <div class="meta-rows">
+                <div><span>Sinkron terakhir</span><strong id="s-last-sync">-</strong></div>
+                <div><span>Jumlah kategori aktif</span><strong id="s-cat-count">0</strong></div>
+              </div>
+              <div id="s-status" class="alert alert-info hidden"></div>
+              <div class="btn-row">
+                <button id="btn-s-save-url" type="button" class="btn btn-outline btn-sm">Simpan URL</button>
+                <button id="btn-s-test" type="button" class="btn btn-ghost btn-sm">Tes Koneksi</button>
+                <button id="btn-s-resync" type="button" class="btn btn-primary btn-sm">Sinkron Ulang</button>
+              </div>
+              <div class="btn-row top-gap">
+                <button id="btn-s-lock" type="button" class="btn btn-ghost btn-sm">Kunci Aplikasi</button>
+                <button id="btn-s-clear-all" type="button" class="btn btn-danger-outline btn-sm">Hapus Data Lokal</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>Daftar Pos &amp; Sub-Pos (dari Spreadsheet)</h3>
+              <p class="muted small">Untuk menambah atau mengubah kategori, edit langsung tab <code>categories</code> di Spreadsheet lalu tekan Sinkron Ulang.</p>
+              <div id="s-cat-list" class="cat-directory"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Navigasi Bawah (Mobile) -->
+    <nav id="bottom-nav" class="bottom-nav">
+      <button class="bnav-item active" data-nav="dashboard"><span>⌂</span><small>Beranda</small></button>
+      <button class="bnav-item" data-nav="riwayat"><span>≡</span><small>Riwayat</small></button>
+      <button class="bnav-item bnav-fab" data-nav="input"><span>＋</span><small>Catat</small></button>
+      <button class="bnav-item" data-nav="pos-khusus"><span>◎</span><small>Saving</small></button>
+      <button class="bnav-item" data-nav="arsip"><span>▤</span><small>Arsip</small></button>
+      <button class="bnav-item" data-nav="settings"><span>⚙</span><small>Atur</small></button>
+    </nav>
+  </div>
+
+  <!-- MODAL DETAIL TRANSAKSI -->
+  <div id="detail-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="detail-modal"></div>
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="detail-title">Detail Transaksi</h3>
+        <button id="btn-close-detail" class="btn-icon" aria-label="Tutup">✕</button>
+      </div>
+      <div id="detail-body" class="modal-body"></div>
+      <div class="modal-foot">
+        <button id="btn-detail-delete" class="btn btn-danger-outline">Hapus Transaksi</button>
+        <button class="btn btn-primary" data-close="detail-modal">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL KONFIRMASI -->
+  <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="confirm-modal"></div>
+    <div class="modal-dialog">
+      <h3 id="confirm-title">Konfirmasi</h3>
+      <p id="confirm-message"></p>
+      <div class="btn-row justify-end">
+        <button id="btn-confirm-cancel" class="btn btn-ghost">Batal</button>
+        <button id="btn-confirm-ok" class="btn btn-danger">Ya, Lanjutkan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LIGHTBOX FOTO STRUK -->
+  <div id="lightbox-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="lightbox-modal"></div>
+    <div class="lightbox-wrap">
+      <button id="btn-close-lightbox" class="lightbox-close" aria-label="Tutup">✕</button>
+      <img id="lightbox-img" alt="Foto struk belanja" />
+      <div id="lightbox-caption" class="lightbox-caption"></div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast-container" class="toast-container"></div>
+</body>
+</html>

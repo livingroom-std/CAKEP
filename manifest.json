@@ -1,0 +1,19 @@
+{
+  "name": "CAKEP — Catatan Keuangan Pribadi",
+  "short_name": "CAKEP",
+  "description": "Catatan keuangan pribadi & scan struk terintegrasi Google Drive",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f8fafc",
+  "theme_color": "#059669",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
