@@ -388,6 +388,15 @@ code {
 }
 .alert-error { background: var(--rose-50); color: #9f1239; border: 1px solid #fecdd3; }
 .alert-info { background: var(--sky-50); color: #075985; border: 1px solid #bae6fd; }
+.alert-warn {
+  background: var(--amber-50);
+  color: #92400e;
+  border: 1px solid #fcd34d;
+}
+.modal-foot-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .status-text { font-size: .84rem; color: var(--emerald-700); margin-bottom: 10px; }
 
 /* Dropzone & Photo Grid */
