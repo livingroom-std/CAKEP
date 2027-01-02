@@ -1,9 +1,9 @@
-const CACHE_NAME = 'cakep-shell-v2';
+const CACHE_NAME = 'cakep-shell-v3';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css',
-  './app.js',
+  './styles.css?v=3',
+  './app.js?v=3',
   './manifest.json',
   './icon.svg'
 ];
@@ -26,7 +26,6 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   const url = event.request.url;
-  // Jangan cache API Google Apps Script atau request non-GET
   if (
     event.request.method !== 'GET' ||
     url.includes('script.google.com') ||
@@ -35,7 +34,6 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Network-first agar pembaruan di GitHub Pages cepat masuk
   event.respondWith(
     fetch(event.request)
       .then(res => {
