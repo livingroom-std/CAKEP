@@ -1,4 +1,4 @@
-/* CAKEP — Frontend PWA (terhubung ke Google Apps Script Code.gs) */
+/* CAKEP — Frontend PWA v3 (Edit Transaksi + Rekap Harian + Cache-Buster) */
 (() => {
   'use strict';
 
@@ -11,6 +11,7 @@
 
   const MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
   const MONTHS_FULL = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  const DAYS_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
   const MENU_META = {
     pemasukan: { label: 'Pemasukan', badge: 'badge-emerald' },
@@ -40,7 +41,7 @@
   const PAGE_TITLES = {
     dashboard: 'Beranda',
     input: 'Catat & Scan Struk',
-    riwayat: 'Riwayat & MoM',
+    riwayat: 'Riwayat & Harian',
     'pos-khusus': 'Saving, Hutang & Piutang',
     arsip: 'Arsip Struk',
     settings: 'Pengaturan',
@@ -51,11 +52,14 @@
     apiUrl: localStorage.getItem(STORAGE.URL) || '',
     pin: sessionStorage.getItem(STORAGE.PIN_SESSION) || localStorage.getItem(STORAGE.PIN_LOCAL) || '',
     year: Number(nowJakarta.slice(0, 4)),
-    month: nowJakarta.slice(5, 7), // '01'..'12' atau 'all'
+    month: nowJakarta.slice(5, 7),
     activeView: 'dashboard',
     inputMode: 'manual',
     pkTab: 'saving',
-    rTab: 'list',
+    rTab: 'list', // 'list' | 'daily' | 'mom'
+    dailyRange: '14', // '7' | '14' | '30' | 'month'
+    chartDailyRange: '14',
+    dateFilter: '',
     lastSync: '',
 
     categories: [],
@@ -65,16 +69,14 @@
     receipt_files: [],
     saldo_kumulatif: { saving: 0, hutang: 0, piutang: 0 },
 
-    // Draft scan / tempel JSON
-    receiptPhotos: [], // [{ id, base64, mimeType, dataUrl, sizeBytes, uploadedMeta }]
-    receiptDraft: null, // { source, toko, tanggal, category_id, diskon_total, pajak_biaya, total_struk, note, items: [] }
-
-    // Cache foto base64 dari Drive selama sesi aktif
-    imageCache: new Map(),
-    detailTxId: null,
+    receiptPhotos: [],
+    receiptDraft: null,
     editingManualTx: null,
     returnView: 'riwayat',
-    charts: { cashflow: null, expense: null },
+
+    imageCache: new Map(),
+    detailTxId: null,
+    charts: { daily: null, cashflow: null, expense: null },
   };
 
   // ==================== HELPERS ====================
@@ -87,6 +89,20 @@
       month: '2-digit',
       day: '2-digit',
     }).format(new Date());
+  }
+
+  function shiftDate(iso, deltaDays) {
+    const [y, m, d] = iso.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10);
+  }
+
+  function dayNameId(iso) {
+    const [y, m, d] = iso.split('-').map(Number);
+    return DAYS_ID[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  }
+
+  function daysInMonth(year, month1Based) {
+    return new Date(Date.UTC(year, month1Based, 0)).getUTCDate();
   }
 
   function makeUuid() {
@@ -117,6 +133,14 @@
     return sign + 'Rp ' + Math.abs(val).toLocaleString('id-ID');
   }
 
+  function formatRpCompact(n) {
+    const abs = Math.abs(Number(n) || 0);
+    const sign = n < 0 ? '-' : '';
+    if (abs >= 1e6) return sign + (abs / 1e6).toFixed(1).replace('.0', '') + 'jt';
+    if (abs >= 1e3) return sign + Math.round(abs / 1e3) + 'rb';
+    return sign + Math.round(abs);
+  }
+
   function parseIntInput(val) {
     const clean = String(val ?? '').replace(/[^\d]/g, '');
     return clean ? Number(clean) : 0;
@@ -134,11 +158,19 @@
     return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
   }
 
-  function formatDateId(iso) {
+  function formatDateId(iso, withDay = false) {
     const s = normDate(iso);
     if (!s || s.length < 10) return s || '-';
     const [y, m, d] = s.split('-');
-    return `${Number(d)} ${MONTHS_ID[Number(m) - 1] || m} ${y}`;
+    const core = `${Number(d)} ${MONTHS_ID[Number(m) - 1] || m} ${y}`;
+    return withDay ? `${dayNameId(s)}, ${core}` : core;
+  }
+
+  function dayBadgeHtml(iso) {
+    const today = todayJakarta();
+    if (iso === today) return '<span class="badge badge-emerald">Hari Ini</span>';
+    if (iso === shiftDate(today, -1)) return '<span class="badge badge-slate">Kemarin</span>';
+    return '';
   }
 
   function toast(msg, type = '') {
@@ -146,7 +178,7 @@
     el.className = 'toast' + (type ? ' ' + type : '');
     el.textContent = msg;
     $('toast-container').appendChild(el);
-    setTimeout(() => el.remove(), 3400);
+    setTimeout(() => el.remove(), 3600);
   }
 
   function showConfirm(title, message) {
@@ -221,9 +253,7 @@
       if (exactPos) return exactPos.id;
       const words = q.split(/[^a-z0-9]+/).filter(w => w.length >= 3);
       for (const w of words) {
-        const hit = expCats.find(c =>
-          `${c.pos} ${c.sub_pos}`.toLowerCase().includes(w)
-        );
+        const hit = expCats.find(c => `${c.pos} ${c.sub_pos}`.toLowerCase().includes(w));
         if (hit) return hit.id;
       }
     }
@@ -255,6 +285,81 @@
     if (tx.menu === 'hutang') return tx.arah === 'tambah_hutang' ? jml : -jml;
     if (tx.menu === 'piutang') return tx.arah === 'terima_bayar' ? jml : -jml;
     return 0;
+  }
+
+  // ==================== AGREGASI HARIAN ====================
+  function buildDailyMap() {
+    const map = new Map();
+    state.transactions.forEach(t => {
+      if (t.menu !== 'pemasukan' && t.menu !== 'pengeluaran') return;
+      const d = normDate(t.tanggal);
+      if (!d) return;
+      if (!map.has(d)) map.set(d, { iso: d, inc: 0, exp: 0, count: 0 });
+      const b = map.get(d);
+      const j = Number(t.jumlah) || 0;
+      if (t.menu === 'pemasukan') b.inc += j;
+      else b.exp += j;
+      b.count += 1;
+    });
+    return map;
+  }
+
+  function getDailyDateWindow(range) {
+    const today = todayJakarta();
+    const minLoaded = `${state.year - 1}-12-01`;
+    const maxLoaded = `${state.year}-12-31`;
+    const todayInLoaded = today >= minLoaded && today <= maxLoaded;
+
+    if (range === 'month') {
+      if (state.month === 'all') {
+        const dates = [...new Set(
+          state.transactions
+            .filter(t => (t.menu === 'pemasukan' || t.menu === 'pengeluaran') && normDate(t.tanggal).startsWith(`${state.year}-`))
+            .map(t => normDate(t.tanggal))
+        )].sort();
+        return dates;
+      }
+      const mNum = Number(state.month);
+      const lastDayNum = daysInMonth(state.year, mNum);
+      let endIso = `${state.year}-${state.month}-${String(lastDayNum).padStart(2, '0')}`;
+      const isCurrentMonth = state.year === Number(today.slice(0, 4)) && state.month === today.slice(5, 7);
+      if (isCurrentMonth) {
+        const latestTxInMonth = state.transactions
+          .map(t => normDate(t.tanggal))
+          .filter(d => d.startsWith(`${state.year}-${state.month}`))
+          .sort()
+          .pop() || today;
+        endIso = latestTxInMonth > today ? latestTxInMonth : today;
+      }
+      const startIso = `${state.year}-${state.month}-01`;
+      const out = [];
+      for (let d = startIso; d <= endIso; d = shiftDate(d, 1)) out.push(d);
+      return out;
+    }
+
+    const n = Number(range) || 14;
+    const anchor = todayInLoaded ? today : `${state.year}-12-31`;
+    const out = [];
+    for (let i = n - 1; i >= 0; i--) {
+      const iso = shiftDate(anchor, -i);
+      if (iso >= minLoaded && iso <= maxLoaded) out.push(iso);
+    }
+    return out;
+  }
+
+  function dayDeltaHtml(cur, prev, invertColor = false, labelSuffix = 'vs kemarin') {
+    const diff = cur - prev;
+    if (prev === 0 && cur === 0) return `${labelSuffix}: Rp 0`;
+    if (prev === 0) {
+      const good = invertColor ? false : true;
+      return `<span class="${good ? 'delta-pos' : 'delta-neg'}">${diff >= 0 ? '▲' : '▼'} ${formatRp(Math.abs(diff))}</span> (kemarin Rp 0)`;
+    }
+    const pct = (diff / prev) * 100;
+    const up = diff >= 0;
+    const good = invertColor ? !up : up;
+    const cls = diff === 0 ? '' : (good ? 'delta-pos' : 'delta-neg');
+    const arrow = diff === 0 ? '' : (up ? '▲ ' : '▼ ');
+    return `<span class="${cls}">${arrow}${Math.abs(pct).toFixed(1)}%</span> ${labelSuffix} (${formatRp(prev)})`;
   }
 
   // ==================== API (CORS-FRIENDLY text/plain) ====================
@@ -328,27 +433,8 @@
     showAuthScreen();
   }
 
-  // ==================== NAV & PERIOD ====================
-  function populatePeriodSelectors() {
-    const curY = Number(todayJakarta().slice(0, 4));
-    const ys = $('year-select');
-    ys.innerHTML = '';
-    for (let y = curY + 1; y >= curY - 4; y--) {
-      const opt = document.createElement('option');
-      opt.value = String(y);
-      opt.textContent = String(y);
-      if (y === state.year) opt.selected = true;
-      ys.appendChild(opt);
-    }
-
-    const ms = $('month-select');
-    ms.innerHTML = `<option value="all">Semua</option>` + MONTHS_ID.map((m, i) => {
-      const v = String(i + 1).padStart(2, '0');
-      return `<option value="${v}" ${v === state.month ? 'selected' : ''}>${m}</option>`;
-    }).join('');
-  }
-
-    function resetManualForm() {
+  // ==================== EDIT MODE & NAV ====================
+  function resetManualForm() {
     $('m-jumlah').value = '';
     $('m-jumlah-preview').textContent = 'Rp 0';
     $('m-uraian').value = '';
@@ -384,79 +470,29 @@
 
     switchView('input');
 
-    // Jika transaksi punya rincian item struk, buka langsung di Editor Struk (lengkap dengan checksum)
     if (items.length > 0) {
       const rg = tx.receipt_group_id
         ? state.receipt_groups.find(g => String(g.id) === String(tx.receipt_group_id))
         : null;
-      function openReceiptEditor(data, source, badgeText, editMeta = null) {
-    const defaultCat = (editMeta && editMeta.categoryId) || matchCategoryId(data.suggested_pos || '');
-    const items = Array.isArray(data.items) ? data.items.map(it => {
-      const qty = parseDecimal(it.qty);
-      const harga = Math.round(Number(it.harga_satuan) || 0);
-      const disc = Math.round(Number(it.diskon_item) || 0);
-      const sub = editMeta
-        ? Math.round(Number(it.subtotal) || 0)
-        : (Number(it.subtotal) > 0 ? Math.round(Number(it.subtotal)) : Math.max(0, Math.round(qty * harga - disc)));
-      return {
-        nama_item: String(it.nama_item || ''),
-        qty,
-        satuan: String(it.satuan || 'pcs'),
-        harga_satuan: harga,
-        diskon_item: disc,
-        subtotal: sub,
-        category_id: it.category_id || matchCategoryId(it.saran_pos || data.suggested_pos || '') || defaultCat,
-        is_duplikat_curiga: Boolean(it.duplikat_curiga || it.is_duplikat_curiga),
-      };
-    }) : [];
-
-    state.receiptDraft = {
-      source,
-      toko: String(data.toko || ''),
-      tanggal: normDate(data.tanggal) || todayJakarta(),
-      category_id: defaultCat,
-      diskon_total: Math.round(Number(data.diskon_total) || 0),
-      pajak_biaya: Math.round(Number(data.pajak_biaya) || 0),
-      total_struk: Math.round(Number(data.total_struk) || 0),
-      note: String(data.catatan_pembacaan || ''),
-      items,
-      editingTxId: editMeta ? editMeta.txId : null,
-      editingGroupId: editMeta ? (editMeta.receiptGroupId || '') : '',
-    };
-
-    $('re-source-badge').textContent = badgeText;
-    $('re-toko').value = state.receiptDraft.toko;
-    $('re-tanggal').value = state.receiptDraft.tanggal;
-    fillCategorySelect($('re-cat'), 'pengeluaran', defaultCat);
-    $('re-diskon').value = state.receiptDraft.diskon_total;
-    $('re-pajak').value = state.receiptDraft.pajak_biaya;
-    $('re-total-struk').value = state.receiptDraft.total_struk;
-    $('re-accept-diff').checked = Boolean(editMeta && editMeta.acceptDiff);
-    $('re-save-status').classList.add('hidden');
-    $('btn-save-receipt').textContent = editMeta ? 'Simpan Perubahan' : 'Simpan & Arsipkan Struk';
-    $('btn-cancel-receipt').textContent = editMeta ? 'Batal Edit' : 'Batal';
-
-    if (editMeta) {
-      $('input-mode-tabs').classList.add('hidden');
-      $('panel-manual').classList.add('hidden');
-      $('panel-scan').classList.add('hidden');
-      $('panel-json').classList.add('hidden');
+      openReceiptEditor({
+        toko: tx.uraian || (rg ? rg.toko : ''),
+        tanggal: normDate(tx.tanggal),
+        items,
+        diskon_total: Number(tx.diskon_total) || 0,
+        pajak_biaya: Number(tx.pajak_biaya) || 0,
+        total_struk: Number(tx.jumlah) || 0,
+        catatan_pembacaan: tx.receipt_group_id
+          ? 'Mode Edit: foto arsip struk lama di Google Drive tetap terhubung dan tidak perlu diunggah ulang.'
+          : 'Mode Edit transaksi rincian item.',
+      }, tx.sumber || 'manual', 'Edit Transaksi', {
+        txId: tx.id,
+        receiptGroupId: tx.receipt_group_id || '',
+        categoryId: tx.category_id,
+        acceptDiff: Boolean(rg && rg.status_koreksi === 'selisih_diterima'),
+      });
+      return;
     }
 
-    if (state.receiptDraft.note) {
-      $('re-note').textContent = editMeta ? state.receiptDraft.note : ('Catatan AI: ' + state.receiptDraft.note);
-      $('re-note').classList.remove('hidden');
-    } else {
-      $('re-note').classList.add('hidden');
-    }
-
-    $('receipt-editor').classList.remove('hidden');
-    renderReceiptItems();
-    updateChecksum();
-    $('receipt-editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-    // Transaksi manual / tanpa item: buka di form Catat Manual
     switchInputMode('manual');
     state.editingManualTx = tx;
     $('input-mode-tabs').classList.add('hidden');
@@ -479,17 +515,36 @@
     $('m-jumlah').focus();
   }
 
+  function populatePeriodSelectors() {
+    const curY = Number(todayJakarta().slice(0, 4));
+    const ys = $('year-select');
+    ys.innerHTML = '';
+    for (let y = curY + 1; y >= curY - 4; y--) {
+      const opt = document.createElement('option');
+      opt.value = String(y);
+      opt.textContent = String(y);
+      if (y === state.year) opt.selected = true;
+      ys.appendChild(opt);
+    }
+
+    const ms = $('month-select');
+    ms.innerHTML = `<option value="all">Semua</option>` + MONTHS_ID.map((m, i) => {
+      const v = String(i + 1).padStart(2, '0');
+      return `<option value="${v}" ${v === state.month ? 'selected' : ''}>${m}</option>`;
+    }).join('');
+  }
+
   function switchView(view) {
     if (view !== 'input' && (state.editingManualTx || (state.receiptDraft && state.receiptDraft.editingTxId))) {
       const wasReceiptEdit = Boolean(state.receiptDraft && state.receiptDraft.editingTxId);
       exitEditUi();
-    if (wasReceiptEdit) {
+      if (wasReceiptEdit) {
         state.receiptDraft = null;
         $('receipt-editor').classList.add('hidden');
       }
-    switchInputMode(state.inputMode);
+      switchInputMode(state.inputMode);
     }
-    
+
     state.activeView = view;
     $('page-title').textContent = PAGE_TITLES[view] || 'CAKEP';
     document.querySelectorAll('.view').forEach(el => el.classList.add('hidden'));
@@ -515,6 +570,16 @@
     renderPhotoLists();
   }
 
+  function updateRiwayatTabs() {
+    document.querySelectorAll('[data-r-tab]').forEach(x => {
+      x.classList.toggle('active', x.dataset.rTab === state.rTab);
+    });
+    $('r-view-list').classList.toggle('hidden', state.rTab !== 'list');
+    $('r-view-daily').classList.toggle('hidden', state.rTab !== 'daily');
+    $('r-view-mom').classList.toggle('hidden', state.rTab !== 'mom');
+    $('btn-export-csv').textContent = state.rTab === 'daily' ? 'Export CSV Harian' : 'Export CSV';
+  }
+
   // ==================== RENDER ALL ====================
   function renderAll() {
     renderDashboard();
@@ -526,6 +591,49 @@
 
   // ==================== 1. BERANDA ====================
   function renderDashboard() {
+    const dailyMap = buildDailyMap();
+    const todayIso = todayJakarta();
+    const yestIso = shiftDate(todayIso, -1);
+    const minLoaded = `${state.year - 1}-12-01`;
+    const maxLoaded = `${state.year}-12-31`;
+    const todayInLoaded = todayIso >= minLoaded && todayIso <= maxLoaded;
+
+    $('dash-today-label').textContent = `· ${formatDateId(todayIso, true)}`;
+    if (todayInLoaded) {
+      const tStat = dailyMap.get(todayIso) || { inc: 0, exp: 0, count: 0 };
+      const yStat = dailyMap.get(yestIso) || { inc: 0, exp: 0, count: 0 };
+      const netToday = tStat.inc - tStat.exp;
+      let sum7Exp = 0;
+      for (let i = 1; i <= 7; i++) {
+        sum7Exp += (dailyMap.get(shiftDate(todayIso, -i)) || { exp: 0 }).exp;
+      }
+      const avg7Exp = sum7Exp / 7;
+
+      $('dash-today-kpis').innerHTML = `
+        <div class="kpi-card">
+          <div class="kpi-label">Pemasukan Hari Ini</div>
+          <div class="kpi-val">${formatRp(tStat.inc)}</div>
+          <div class="kpi-sub">${dayDeltaHtml(tStat.inc, yStat.inc, false)}</div>
+        </div>
+        <div class="kpi-card is-expense">
+          <div class="kpi-label">Pengeluaran Hari Ini</div>
+          <div class="kpi-val">${formatRp(tStat.exp)}</div>
+          <div class="kpi-sub">${dayDeltaHtml(tStat.exp, yStat.exp, true)}</div>
+        </div>
+        <div class="kpi-card is-net">
+          <div class="kpi-label">Bersih Hari Ini</div>
+          <div class="kpi-val ${netToday >= 0 ? 'amt-in' : 'amt-out'}">${formatRp(netToday)}</div>
+          <div class="kpi-sub">${tStat.count} transaksi · rata-rata 7H keluar: <strong>${formatRp(avg7Exp)}</strong>/hr</div>
+        </div>
+      `;
+    } else {
+      $('dash-today-kpis').innerHTML = `
+        <div class="card" style="grid-column:1/-1;padding:12px 14px">
+          <span class="muted small">Filter tahun sedang berada di <strong>${state.year}</strong>. Ubah tahun ke <strong>${todayIso.slice(0, 4)}</strong> untuk memantau ringkasan hari ini.</span>
+        </div>
+      `;
+    }
+
     const curTx = state.transactions.filter(txMatchesSelectedPeriod);
     const prevYm = getPrevYearMonth();
     const prevTx = prevYm ? state.transactions.filter(t => normDate(t.tanggal).startsWith(prevYm)) : [];
@@ -534,11 +642,10 @@
     const inc = sum(curTx, 'pemasukan');
     const exp = sum(curTx, 'pengeluaran');
     const net = inc - exp;
-
     const pInc = sum(prevTx, 'pemasukan');
     const pExp = sum(prevTx, 'pengeluaran');
 
-    const deltaHtml = (cur, prev, invertColor = false) => {
+    const deltaMonthHtml = (cur, prev, invertColor = false) => {
       if (!prevYm || prev === 0) return prevYm ? 'Belum ada data bulan lalu' : `Total tahun ${state.year}`;
       const pct = ((cur - prev) / prev) * 100;
       const up = pct >= 0;
@@ -553,12 +660,12 @@
       <div class="kpi-card">
         <div class="kpi-label">Pemasukan (${periodText})</div>
         <div class="kpi-val">${formatRp(inc)}</div>
-        <div class="kpi-sub">${deltaHtml(inc, pInc, false)}</div>
+        <div class="kpi-sub">${deltaMonthHtml(inc, pInc, false)}</div>
       </div>
       <div class="kpi-card is-expense">
         <div class="kpi-label">Pengeluaran (${periodText})</div>
         <div class="kpi-val">${formatRp(exp)}</div>
-        <div class="kpi-sub">${deltaHtml(exp, pExp, true)}</div>
+        <div class="kpi-sub">${deltaMonthHtml(exp, pExp, true)}</div>
       </div>
       <div class="kpi-card is-net">
         <div class="kpi-label">Arus Kas Bersih</div>
@@ -594,6 +701,7 @@
 
     $('chart-year-label').textContent = state.year;
     $('chart-period-label').textContent = periodText;
+    renderDailyChart(dailyMap);
     renderCharts(curTx);
 
     const recent = [...curTx]
@@ -603,6 +711,77 @@
       ? recent.map(txRowHtml).join('')
       : '<div class="empty-state">Belum ada transaksi di periode ini.</div>';
     bindTxRowClicks($('dash-recent'));
+  }
+
+  function renderDailyChart(dailyMap) {
+    document.querySelectorAll('[data-daily-chart]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.dailyChart === state.chartDailyRange);
+    });
+
+    const dCanvas = $('chart-daily');
+    const dFallback = $('chart-daily-fallback');
+
+    if (typeof Chart === 'undefined') {
+      dCanvas.classList.add('hidden');
+      dFallback.classList.remove('hidden');
+      dFallback.textContent = 'Grafik membutuhkan koneksi pertama ke CDN Chart.js.';
+      return;
+    }
+
+    const dates = getDailyDateWindow(state.chartDailyRange);
+    if (!dates.length) {
+      dCanvas.classList.add('hidden');
+      dFallback.classList.remove('hidden');
+      dFallback.textContent = 'Belum ada transaksi harian di rentang ini.';
+      return;
+    }
+
+    dCanvas.classList.remove('hidden');
+    dFallback.classList.add('hidden');
+
+    const todayIso = todayJakarta();
+    const labels = dates.map(iso => {
+      const [, m, d] = iso.split('-');
+      const short = `${Number(d)} ${MONTHS_ID[Number(m) - 1]}`;
+      return iso === todayIso ? `${short}*` : short;
+    });
+    const incData = dates.map(iso => (dailyMap.get(iso) || { inc: 0 }).inc);
+    const expData = dates.map(iso => (dailyMap.get(iso) || { exp: 0 }).exp);
+
+    if (state.charts.daily) state.charts.daily.destroy();
+    state.charts.daily = new Chart(dCanvas, {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [
+          { label: 'Pemasukan', data: incData, backgroundColor: '#10b981', borderRadius: 4 },
+          { label: 'Pengeluaran', data: expData, backgroundColor: '#f43f5e', borderRadius: 4 },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom' },
+          tooltip: {
+            callbacks: {
+              title: items => {
+                const idx = items[0] ? items[0].dataIndex : 0;
+                const iso = dates[idx];
+                return iso === todayIso ? `${formatDateId(iso, true)} (Hari Ini)` : formatDateId(iso, true);
+              },
+              label: ctx => `${ctx.dataset.label}: ${formatRp(ctx.raw)}`,
+            },
+          },
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            ticks: { callback: v => formatRpCompact(v) },
+          },
+        },
+      },
+    });
   }
 
   function renderCharts(curTx) {
@@ -626,7 +805,6 @@
     cfFallback.classList.add('hidden');
     exFallback.classList.add('hidden');
 
-    // Data 12 bulan untuk tahun terpilih
     const incM = Array(12).fill(0);
     const expM = Array(12).fill(0);
     state.transactions.forEach(t => {
@@ -653,18 +831,10 @@
         responsive: true,
         maintainAspectRatio: false,
         plugins: { legend: { position: 'bottom' } },
-        scales: {
-          y: {
-            beginAtZero: true,
-            ticks: {
-              callback: v => v >= 1e6 ? (v / 1e6).toFixed(1) + 'jt' : (v >= 1e3 ? (v / 1e3) + 'rb' : v),
-            },
-          },
-        },
+        scales: { y: { beginAtZero: true, ticks: { callback: v => formatRpCompact(v) } } },
       },
     });
 
-    // Komposisi pengeluaran per Pos utama
     const posTotals = new Map();
     curTx.filter(t => t.menu === 'pengeluaran').forEach(t => {
       const c = catById(t.category_id);
@@ -759,7 +929,6 @@
   }
 
   async function handleManualSubmit(e) {
-     async function handleManualSubmit(e) {
     e.preventDefault();
     const menu = $('m-menu').value;
     const categoryId = $('m-cat').value;
@@ -831,8 +1000,6 @@
     }
   }
 
-
-  // Kompresi gambar di sisi perangkat (aman untuk Android 10 & Android 16)
   function compressImage(file, maxWidth = 1280, quality = 0.78) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -990,13 +1157,15 @@
     }
   }
 
-  function openReceiptEditor(data, source, badgeText) {
-    const defaultCat = matchCategoryId(data.suggested_pos || '');
+  function openReceiptEditor(data, source, badgeText, editMeta = null) {
+    const defaultCat = (editMeta && editMeta.categoryId) || matchCategoryId(data.suggested_pos || '');
     const items = Array.isArray(data.items) ? data.items.map(it => {
       const qty = parseDecimal(it.qty);
       const harga = Math.round(Number(it.harga_satuan) || 0);
       const disc = Math.round(Number(it.diskon_item) || 0);
-      const sub = Number(it.subtotal) > 0 ? Math.round(Number(it.subtotal)) : Math.max(0, Math.round(qty * harga - disc));
+      const sub = editMeta
+        ? Math.round(Number(it.subtotal) || 0)
+        : (Number(it.subtotal) > 0 ? Math.round(Number(it.subtotal)) : Math.max(0, Math.round(qty * harga - disc)));
       return {
         nama_item: String(it.nama_item || ''),
         qty,
@@ -1004,8 +1173,8 @@
         harga_satuan: harga,
         diskon_item: disc,
         subtotal: sub,
-        category_id: matchCategoryId(it.saran_pos || data.suggested_pos || '') || defaultCat,
-        is_duplikat_curiga: Boolean(it.duplikat_curiga),
+        category_id: it.category_id || matchCategoryId(it.saran_pos || data.suggested_pos || '') || defaultCat,
+        is_duplikat_curiga: Boolean(it.duplikat_curiga || it.is_duplikat_curiga),
       };
     }) : [];
 
@@ -1019,6 +1188,8 @@
       total_struk: Math.round(Number(data.total_struk) || 0),
       note: String(data.catatan_pembacaan || ''),
       items,
+      editingTxId: editMeta ? editMeta.txId : null,
+      editingGroupId: editMeta ? (editMeta.receiptGroupId || '') : '',
     };
 
     $('re-source-badge').textContent = badgeText;
@@ -1028,11 +1199,20 @@
     $('re-diskon').value = state.receiptDraft.diskon_total;
     $('re-pajak').value = state.receiptDraft.pajak_biaya;
     $('re-total-struk').value = state.receiptDraft.total_struk;
-    $('re-accept-diff').checked = false;
+    $('re-accept-diff').checked = Boolean(editMeta && editMeta.acceptDiff);
     $('re-save-status').classList.add('hidden');
+    $('btn-save-receipt').textContent = editMeta ? 'Simpan Perubahan' : 'Simpan & Arsipkan Struk';
+    $('btn-cancel-receipt').textContent = editMeta ? 'Batal Edit' : 'Batal';
+
+    if (editMeta) {
+      $('input-mode-tabs').classList.add('hidden');
+      $('panel-manual').classList.add('hidden');
+      $('panel-scan').classList.add('hidden');
+      $('panel-json').classList.add('hidden');
+    }
 
     if (state.receiptDraft.note) {
-      $('re-note').textContent = 'Catatan AI: ' + state.receiptDraft.note;
+      $('re-note').textContent = editMeta ? state.receiptDraft.note : ('Catatan AI: ' + state.receiptDraft.note);
       $('re-note').classList.remove('hidden');
     } else {
       $('re-note').classList.add('hidden');
@@ -1181,6 +1361,7 @@
       const bulan = tanggal.slice(5, 7);
       const catId = $('re-cat').value || matchCategoryId('');
       const toko = $('re-toko').value.trim() || 'Belanja Struk';
+
       if (d.editingTxId) {
         st.textContent = 'Menyimpan perubahan transaksi & rincian item...';
         await apiCall({
@@ -1333,7 +1514,7 @@
     }
   }
 
-  // ==================== 3. RIWAYAT & MOM ====================
+  // ==================== 3. RIWAYAT, REKAP HARIAN & MOM ====================
   function getFilteredRiwayat() {
     const q = $('r-search').value.trim().toLowerCase();
     const menuF = $('r-filter-menu').value;
@@ -1348,7 +1529,12 @@
     }
 
     return state.transactions.filter(tx => {
-      if (!txMatchesSelectedPeriod(tx)) return false;
+      const d = normDate(tx.tanggal);
+      if (state.dateFilter) {
+        if (d !== state.dateFilter) return false;
+      } else if (!txMatchesSelectedPeriod(tx)) {
+        return false;
+      }
       if (menuF && tx.menu !== menuF) return false;
       if (catF && String(tx.category_id) !== String(catF)) return false;
       if (q) {
@@ -1361,6 +1547,26 @@
   }
 
   function renderRiwayat() {
+    updateRiwayatTabs();
+
+    const chipRow = $('r-date-chip');
+    if (state.dateFilter) {
+      chipRow.classList.remove('hidden');
+      chipRow.innerHTML = `
+        <span class="date-chip">
+          Filter tanggal: ${formatDateId(state.dateFilter, true)}
+          <button type="button" id="btn-clear-date-filter" aria-label="Hapus filter tanggal">✕</button>
+        </span>
+      `;
+      $('btn-clear-date-filter').onclick = () => {
+        state.dateFilter = '';
+        renderRiwayat();
+      };
+    } else {
+      chipRow.classList.add('hidden');
+      chipRow.innerHTML = '';
+    }
+
     const list = getFilteredRiwayat();
     const inc = list.filter(t => t.menu === 'pemasukan').reduce((a, b) => a + (Number(b.jumlah) || 0), 0);
     const exp = list.filter(t => t.menu === 'pengeluaran').reduce((a, b) => a + (Number(b.jumlah) || 0), 0);
@@ -1368,9 +1574,9 @@
       <span>Jumlah: <strong>${list.length}</strong> transaksi</span>
       <span>Masuk: <strong class="amt-in">${formatRp(inc)}</strong></span>
       <span>Keluar: <strong class="amt-out">${formatRp(exp)}</strong></span>
+      <span>Bersih: <strong class="${inc - exp >= 0 ? 'amt-in' : 'amt-out'}">${formatRp(inc - exp)}</strong></span>
     `;
 
-    // Kelompokkan per tanggal
     const byDate = new Map();
     list.forEach(t => {
       const d = normDate(t.tanggal);
@@ -1384,15 +1590,129 @@
     } else {
       let html = '';
       byDate.forEach((rows, d) => {
+        const dayIn = rows.filter(x => x.menu === 'pemasukan').reduce((a, b) => a + (Number(b.jumlah) || 0), 0);
         const dayOut = rows.filter(x => x.menu === 'pengeluaran').reduce((a, b) => a + (Number(b.jumlah) || 0), 0);
-        html += `<div class="tx-date-head"><span>${formatDateId(d)}</span><span>${dayOut ? 'Keluar ' + formatRp(dayOut) : ''}</span></div>`;
+        const dayNet = dayIn - dayOut;
+        html += `
+          <div class="tx-date-head">
+            <span class="tx-date-title">${formatDateId(d, true)} ${dayBadgeHtml(d)}</span>
+            <span class="tx-date-totals">
+              ${dayIn ? `<span class="amt-in">Masuk +${formatRp(dayIn)}</span>` : ''}
+              ${dayOut ? `<span class="amt-out">Keluar -${formatRp(dayOut)}</span>` : ''}
+              ${(dayIn || dayOut) ? `<span class="${dayNet >= 0 ? 'amt-in' : 'amt-out'}">Bersih ${dayNet >= 0 ? '+' : ''}${formatRp(dayNet)}</span>` : ''}
+            </span>
+          </div>
+        `;
         html += rows.map(txRowHtml).join('');
       });
       box.innerHTML = html;
       bindTxRowClicks(box);
     }
 
+    renderDailyRecap();
     renderMom();
+  }
+
+  function renderDailyRecap() {
+    document.querySelectorAll('[data-daily-range]').forEach(b => {
+      b.classList.toggle('active', b.dataset.dailyRange === state.dailyRange);
+    });
+
+    const dailyMap = buildDailyMap();
+    const datesAsc = getDailyDateWindow(state.dailyRange);
+    const wrap = $('r-daily-container');
+    const kpiBox = $('daily-kpis');
+
+    if (!datesAsc.length) {
+      kpiBox.innerHTML = '';
+      wrap.innerHTML = '<div class="empty-state">Belum ada data harian di rentang ini.</div>';
+      return;
+    }
+
+    const statsDesc = [...datesAsc].reverse().map(iso => dailyMap.get(iso) || { iso, inc: 0, exp: 0, count: 0 });
+    const totalInc = statsDesc.reduce((a, b) => a + b.inc, 0);
+    const totalExp = statsDesc.reduce((a, b) => a + b.exp, 0);
+    const avgExp = totalExp / statsDesc.length;
+    const peak = [...statsDesc].sort((a, b) => b.exp - a.exp)[0];
+
+    kpiBox.innerHTML = `
+      <div class="daily-stat">
+        <div class="kpi-label">Total Masuk (${statsDesc.length} hari)</div>
+        <div class="kpi-val amt-in">${formatRp(totalInc)}</div>
+      </div>
+      <div class="daily-stat">
+        <div class="kpi-label">Total Keluar (${statsDesc.length} hari)</div>
+        <div class="kpi-val amt-out">${formatRp(totalExp)}</div>
+      </div>
+      <div class="daily-stat">
+        <div class="kpi-label">Rata-rata Keluar / Hari</div>
+        <div class="kpi-val">${formatRp(avgExp)}</div>
+      </div>
+      <div class="daily-stat">
+        <div class="kpi-label">Pengeluaran Tertinggi</div>
+        <div class="kpi-val amt-out">${formatRp(peak ? peak.exp : 0)}</div>
+        <div class="kpi-sub">${peak && peak.exp > 0 ? formatDateId(peak.iso, true) : '-'}</div>
+      </div>
+    `;
+
+    const todayIso = todayJakarta();
+    const minLoaded = `${state.year - 1}-12-01`;
+
+    wrap.innerHTML = `
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Tanggal</th>
+            <th class="num">Tx</th>
+            <th class="num">Pemasukan</th>
+            <th class="num">Pengeluaran</th>
+            <th class="num">Bersih</th>
+            <th class="num">Keluar vs H-1</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${statsDesc.map(r => {
+            const net = r.inc - r.exp;
+            const prevIso = shiftDate(r.iso, -1);
+            let vsHtml = '<span class="muted">—</span>';
+            if (prevIso >= minLoaded) {
+              const prevExp = (dailyMap.get(prevIso) || { exp: 0 }).exp;
+              const diff = r.exp - prevExp;
+              if (r.exp === 0 && prevExp === 0) {
+                vsHtml = '<span class="muted">—</span>';
+              } else if (diff === 0) {
+                vsHtml = '<span class="muted">Sama</span>';
+              } else if (prevExp === 0) {
+                vsHtml = `<span class="delta-neg">▲ +${formatRpCompact(diff)}</span>`;
+              } else {
+                const pct = Math.abs((diff / prevExp) * 100).toFixed(0);
+                const cls = diff > 0 ? 'delta-neg' : 'delta-pos';
+                const arrow = diff > 0 ? '▲' : '▼';
+                vsHtml = `<span class="${cls}">${arrow} ${pct}%</span><span class="sub-delta ${cls}">${diff > 0 ? '+' : '-'}${formatRpCompact(Math.abs(diff))}</span>`;
+              }
+            }
+            return `
+              <tr class="daily-row-click ${r.iso === todayIso ? 'is-today' : ''}" data-pick-date="${r.iso}">
+                <td><strong>${formatDateId(r.iso, true)}</strong> ${dayBadgeHtml(r.iso)}</td>
+                <td class="num muted">${r.count}</td>
+                <td class="num ${r.inc ? 'amt-in' : 'muted'}">${formatRp(r.inc)}</td>
+                <td class="num ${r.exp ? 'amt-out' : 'muted'}">${formatRp(r.exp)}</td>
+                <td class="num ${net === 0 ? 'muted' : (net > 0 ? 'amt-in' : 'amt-out')}">${net > 0 ? '+' : ''}${formatRp(net)}</td>
+                <td class="num">${vsHtml}</td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    `;
+
+    wrap.querySelectorAll('[data-pick-date]').forEach(tr => {
+      tr.onclick = () => {
+        state.dateFilter = tr.dataset.pickDate;
+        state.rTab = 'list';
+        renderRiwayat();
+      };
+    });
   }
 
   function renderMom() {
@@ -1461,13 +1781,35 @@
   }
 
   function exportCsv() {
+    const escCsv = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+
+    if (state.rTab === 'daily') {
+      const dailyMap = buildDailyMap();
+      const dates = getDailyDateWindow(state.dailyRange);
+      if (!dates.length) {
+        toast('Tidak ada data harian untuk diekspor.', 'err');
+        return;
+      }
+      const header = ['Tanggal', 'Hari', 'Jumlah Tx', 'Pemasukan', 'Pengeluaran', 'Bersih'];
+      const lines = [header.join(',')].concat([...dates].reverse().map(iso => {
+        const s = dailyMap.get(iso) || { inc: 0, exp: 0, count: 0 };
+        return [iso, dayNameId(iso), s.count, s.inc, s.exp, s.inc - s.exp].map(escCsv).join(',');
+      }));
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `CAKEP_Harian_${state.year}_${state.dailyRange}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      return;
+    }
+
     const rows = getFilteredRiwayat();
     if (!rows.length) {
       toast('Tidak ada data untuk diekspor.', 'err');
       return;
     }
     const header = ['Tanggal', 'Menu', 'Pos', 'Arah', 'Uraian', 'Jumlah', 'Diskon', 'Pajak', 'Pihak', 'Jatuh Tempo', 'Keterangan', 'Sumber'];
-    const escCsv = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = [header.join(',')].concat(rows.map(t => [
       normDate(t.tanggal), t.menu, catLabel(catById(t.category_id)), t.arah,
       t.uraian, Number(t.jumlah) || 0, Number(t.diskon_total) || 0, Number(t.pajak_biaya) || 0,
@@ -1558,10 +1900,7 @@
   function renderArsip() {
     const q = $('a-search').value.trim().toLowerCase();
     const groups = [...state.receipt_groups]
-      .filter(g => {
-        if (!q) return true;
-        return `${g.toko} ${normDate(g.tanggal_struk)}`.toLowerCase().includes(q);
-      })
+      .filter(g => !q || `${g.toko} ${normDate(g.tanggal_struk)}`.toLowerCase().includes(q))
       .sort((a, b) => normDate(b.tanggal_struk).localeCompare(normDate(a.tanggal_struk)));
 
     if (!groups.length) {
@@ -1665,12 +2004,41 @@
     const items = state.transaction_items.filter(it => String(it.transaction_id) === String(tx.id));
 
     $('detail-title').textContent = tx.uraian || catLabel(c);
-    $('btn-detail-delete').classList.remove('hidden');
-    $('btn-detail-edit').classList.remove('hidden');
+
+    // Binding langsung ke transaksi yang sedang dibuka (anti-miss click)
+    const editBtn = $('btn-detail-edit');
+    const delBtn = $('btn-detail-delete');
+    editBtn.classList.remove('hidden');
+    delBtn.classList.remove('hidden');
+
+    editBtn.onclick = () => {
+      $('detail-modal').classList.add('hidden');
+      try {
+        startEditTransaction(tx.id);
+      } catch (err) {
+        toast('Gagal membuka form edit: ' + err.message, 'err');
+      }
+    };
+
+    delBtn.onclick = async () => {
+      const ok = await showConfirm(
+        'Hapus Transaksi?',
+        'Transaksi dan rincian item akan dihapus dari Spreadsheet. Jika ada foto struk, file cadangannya tetap aman di folder CAKEP_Arsip_Struk Google Drive.'
+      );
+      if (!ok) return;
+      try {
+        await apiCall({ action: 'delete_transaction', id: tx.id });
+        $('detail-modal').classList.add('hidden');
+        toast('Transaksi dihapus.', 'ok');
+        await syncData(true);
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    };
 
     let html = `
       <div class="meta-rows">
-        <div><span>Tanggal</span><strong>${formatDateId(tx.tanggal)}</strong></div>
+        <div><span>Tanggal</span><strong>${formatDateId(tx.tanggal, true)}</strong></div>
         <div><span>Menu</span><span class="badge ${MENU_META[tx.menu].badge}">${MENU_META[tx.menu].label}</span></div>
         <div><span>Pos / Sub-Pos</span><strong>${esc(catLabel(c))}</strong></div>
         <div><span>Jumlah</span><strong>${formatRp(tx.jumlah)}</strong></div>
@@ -1716,6 +2084,8 @@
     state.detailTxId = null;
     $('btn-detail-delete').classList.add('hidden');
     $('btn-detail-edit').classList.add('hidden');
+    $('btn-detail-delete').onclick = null;
+    $('btn-detail-edit').onclick = null;
     const g = state.receipt_groups.find(x => String(x.id) === String(groupId));
     $('detail-title').textContent = g ? (g.toko || 'Arsip Struk') : 'Arsip Struk';
     $('detail-body').innerHTML = `<div id="detail-receipt-photos"></div>`;
@@ -1725,7 +2095,6 @@
 
   // ==================== EVENT WIRING ====================
   function bindEvents() {
-    // Auth
     $('auth-toggle-pin').onclick = () => {
       const inp = $('auth-pin');
       const show = inp.type === 'password';
@@ -1761,7 +2130,6 @@
       }
     };
 
-    // Nav buttons
     document.querySelectorAll('[data-nav]').forEach(btn => {
       btn.onclick = () => switchView(btn.dataset.nav);
     });
@@ -1769,20 +2137,34 @@
       switchView('input');
       switchInputMode('scan');
     };
+    $('btn-goto-daily').onclick = () => {
+      state.rTab = 'daily';
+      switchView('riwayat');
+    };
     $('btn-sync').onclick = () => syncData(false).catch(e => toast(e.message, 'err'));
     $('btn-lock').onclick = lockApp;
     $('sidebar-lock').onclick = lockApp;
 
-    // Period filters
+    // Filter periode
     $('year-select').onchange = async () => {
       state.year = Number($('year-select').value);
+      state.dateFilter = '';
       try { await syncData(true); } catch (e) { toast(e.message, 'err'); }
     };
     $('month-select').onchange = () => {
       state.month = $('month-select').value;
+      state.dateFilter = '';
       renderDashboard();
       renderRiwayat();
     };
+
+    // Rentang harian di Beranda
+    document.querySelectorAll('[data-daily-chart]').forEach(btn => {
+      btn.onclick = () => {
+        state.chartDailyRange = btn.dataset.dailyChart;
+        renderDailyChart(buildDailyMap());
+      };
+    });
 
     // Input mode tabs
     document.querySelectorAll('[data-input-mode]').forEach(b => {
@@ -1791,6 +2173,10 @@
     $('m-menu').onchange = () => refreshManualCategories(true);
     $('m-jumlah').oninput = () => {
       $('m-jumlah-preview').textContent = formatRp(parseIntInput($('m-jumlah').value));
+    };
+    $('m-cancel-edit').onclick = () => {
+      exitEditUi();
+      switchView(state.returnView || 'riwayat');
     };
     $('manual-form').onsubmit = handleManualSubmit;
 
@@ -1857,7 +2243,7 @@
     };
     $('btn-save-receipt').onclick = saveReceiptTransaction;
 
-    // Riwayat
+    // Riwayat & Harian
     $('r-search').oninput = renderRiwayat;
     $('r-filter-menu').onchange = renderRiwayat;
     $('r-filter-cat').onchange = renderRiwayat;
@@ -1865,18 +2251,22 @@
     document.querySelectorAll('[data-r-tab]').forEach(b => {
       b.onclick = () => {
         state.rTab = b.dataset.rTab;
-        document.querySelectorAll('[data-r-tab]').forEach(x => x.classList.toggle('active', x === b));
-        $('r-view-list').classList.toggle('hidden', state.rTab !== 'list');
-        $('r-view-mom').classList.toggle('hidden', state.rTab !== 'mom');
+        updateRiwayatTabs();
+        if (state.rTab === 'daily') renderDailyRecap();
+        if (state.rTab === 'mom') renderMom();
+      };
+    });
+    document.querySelectorAll('[data-daily-range]').forEach(b => {
+      b.onclick = () => {
+        state.dailyRange = b.dataset.dailyRange;
+        renderDailyRecap();
       };
     });
 
-    // Pos Khusus
+    // Pos Khusus & Arsip
     document.querySelectorAll('[data-pk-tab]').forEach(b => {
       b.onclick = () => { state.pkTab = b.dataset.pkTab; renderPosKhusus(); };
     });
-
-    // Arsip
     $('a-search').oninput = renderArsip;
 
     // Settings
@@ -1914,38 +2304,12 @@
       showAuthScreen();
     };
 
-    // Modals close & delete
+    // Modals close
     document.querySelectorAll('[data-close]').forEach(el => {
       el.onclick = () => $(el.dataset.close).classList.add('hidden');
     });
     $('btn-close-detail').onclick = () => $('detail-modal').classList.add('hidden');
     $('btn-close-lightbox').onclick = () => $('lightbox-modal').classList.add('hidden');
-    $('btn-detail-delete').onclick = async () => {
-      $('m-cancel-edit').onclick = () => {
-      exitEditUi();
-      switchView(state.returnView || 'riwayat');
-    };
-    $('btn-detail-edit').onclick = () => {
-      if (!state.detailTxId) return;
-      const txId = state.detailTxId;
-      $('detail-modal').classList.add('hidden');
-      startEditTransaction(txId);
-    };
-      if (!state.detailTxId) return;
-      const ok = await showConfirm(
-        'Hapus Transaksi?',
-        'Transaksi dan rincian item akan dihapus dari Spreadsheet. Jika ada foto struk, file cadangannya tetap aman di folder CAKEP_Arsip_Struk Google Drive.'
-      );
-      if (!ok) return;
-      try {
-        await apiCall({ action: 'delete_transaction', id: state.detailTxId });
-        $('detail-modal').classList.add('hidden');
-        toast('Transaksi dihapus.', 'ok');
-        await syncData(true);
-      } catch (err) {
-        toast(err.message, 'err');
-      }
-    };
   }
 
   // ==================== BOOT ====================
@@ -1955,7 +2319,7 @@
     bindEvents();
 
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js').then(reg => reg.update()).catch(() => {});
     }
 
     if (state.apiUrl && state.pin) {
