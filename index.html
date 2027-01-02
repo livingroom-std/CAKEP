@@ -147,6 +147,7 @@
 
         <!-- VIEW 2: CATAT & SCAN STRUK -->
         <section id="view-input" class="view hidden">
+                  <div id="input-mode-tabs" class="seg-tabs">
           <div class="seg-tabs">
             <button class="seg-btn active" data-input-mode="manual">Catat Manual</button>
             <button class="seg-btn" data-input-mode="scan">Scan Struk (AI)</button>
@@ -155,6 +156,9 @@
 
           <!-- Mode Manual -->
           <div id="panel-manual" class="card">
+          <div id="m-edit-banner" class="alert alert-warn hidden">
+              <strong>Mode Edit Transaksi</strong> — perubahan akan langsung memperbarui data yang sudah tersimpan.
+            </div>
             <form id="manual-form">
               <div class="form-grid-2">
                 <div class="field">
@@ -206,7 +210,10 @@
                 <textarea id="m-keterangan" rows="2" placeholder="Catatan opsional..."></textarea>
               </div>
 
-              <button id="m-submit" type="submit" class="btn btn-primary btn-block">Simpan Transaksi</button>
+              <div class="btn-row">
+                <button id="m-cancel-edit" type="button" class="btn btn-ghost hidden">Batal Edit</button>
+                <button id="m-submit" type="submit" class="btn btn-primary grow">Simpan Transaksi</button>
+              </div>
             </form>
           </div>
 
@@ -218,6 +225,9 @@
             </div>
             <p class="muted small">Untuk struk panjang, foto dari atas ke bawah dengan overlap 2–3 baris antar potongan agar AI bisa menggabungkan dan membuang baris duplikat.</p>
 
+            <div class="alert alert-warn">
+              <strong>Perhatian privasi:</strong> tutupi data atau info sensitif (nomor kartu, rekening, atau alamat rumah lengkap) sebelum discan.
+            </div>
             <label for="scan-file-input" class="dropzone" id="scan-dropzone">
               <span class="dropzone-ico">📷</span>
               <strong>Ambil / Pilih Foto Struk</strong>
@@ -240,6 +250,9 @@
             </div>
             <p class="muted small">Salin prompt di bawah, kirim bersama foto struk di chat Gemini, lalu tempel hasil JSON-nya ke sini. Foto tetap bisa dilampirkan agar ikut terarsip ke Drive.</p>
 
+            <div class="alert alert-warn">
+              <strong>Perhatian privasi:</strong> tutupi data atau info sensitif (nomor kartu, rekening, atau alamat rumah lengkap) sebelum discan.
+            </div>
             <div class="btn-row">
               <button id="btn-copy-prompt" type="button" class="btn btn-outline">Salin Prompt Struk</button>
               <label for="json-file-input" class="btn btn-ghost">Lampirkan Foto Arsip (Opsional)</label>
@@ -440,13 +453,13 @@
         <button id="btn-close-detail" class="btn-icon" aria-label="Tutup">✕</button>
       </div>
       <div id="detail-body" class="modal-body"></div>
-      <div class="modal-foot">
-        <button id="btn-detail-delete" class="btn btn-danger-outline">Hapus Transaksi</button>
-        <button class="btn btn-primary" data-close="detail-modal">Tutup</button>
+        <div class="modal-foot modal-foot-actions">
+        <button id="btn-detail-delete" class="btn btn-danger-outline">Hapus</button>
+        <div class="btn-row">
+          <button id="btn-detail-edit" class="btn btn-outline">Edit</button>
+          <button class="btn btn-primary" data-close="detail-modal">Tutup</button>
+        </div>
       </div>
-    </div>
-  </div>
-
   <!-- MODAL KONFIRMASI -->
   <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" data-close="confirm-modal"></div>
