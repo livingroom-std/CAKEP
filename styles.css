@@ -82,9 +82,7 @@ code {
   min-height: 100dvh;
   display: flex;
 }
-.sidebar {
-  display: none;
-}
+.sidebar { display: none; }
 .main-wrap {
   flex: 1;
   min-width: 0;
@@ -193,8 +191,16 @@ code {
   gap: 10px;
   margin-bottom: 12px;
 }
+.card-head.head-wrap { flex-wrap: wrap; }
 .card-head h3, .card-head h4 { margin: 0; font-size: 1rem; }
 .card-head.subhead { margin-top: 16px; }
+.section-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 2px -8px;
+}
 .section-label {
   font-size: .78rem;
   font-weight: 700;
@@ -203,6 +209,7 @@ code {
   color: var(--muted);
   margin: 4px 2px -8px;
 }
+.section-head-row .section-label { margin: 0; }
 
 /* KPI Grids */
 .kpi-grid, .kumulatif-grid {
@@ -210,6 +217,19 @@ code {
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
 }
+.daily-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.daily-stat {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 10px 12px;
+}
+.daily-stat .kpi-val { font-size: 1.04rem; margin-top: 4px; }
 .kpi-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -226,7 +246,7 @@ code {
 
 .kpi-label { font-size: .78rem; color: var(--muted); font-weight: 600; }
 .kpi-val { font-size: 1.25rem; font-weight: 800; margin-top: 6px; letter-spacing: -.01em; }
-.kpi-sub { font-size: .75rem; margin-top: 4px; color: var(--muted); }
+.kpi-sub { font-size: .75rem; margin-top: 4px; color: var(--muted); line-height: 1.35; }
 .delta-pos { color: var(--emerald-700); font-weight: 700; }
 .delta-neg { color: var(--rose-600); font-weight: 700; }
 
@@ -237,6 +257,7 @@ code {
   gap: 16px;
 }
 .chart-box { position: relative; height: 245px; }
+.chart-box-daily { height: 235px; }
 .chart-fallback {
   height: 100%;
   display: grid;
@@ -247,7 +268,7 @@ code {
   padding: 12px;
 }
 
-/* Segmented Tabs */
+/* Segmented Tabs & Mini Range Tabs */
 .seg-tabs {
   display: flex;
   background: #e2e8f0;
@@ -259,10 +280,10 @@ code {
   flex: 1;
   border: 0;
   background: transparent;
-  padding: 9px 10px;
+  padding: 9px 8px;
   border-radius: 9px;
   font-weight: 700;
-  font-size: .85rem;
+  font-size: .83rem;
   color: #475569;
   cursor: pointer;
 }
@@ -270,6 +291,29 @@ code {
   background: var(--surface);
   color: var(--emerald-700);
   box-shadow: 0 1px 4px rgba(15, 23, 42, .08);
+}
+
+.mini-tabs {
+  display: inline-flex;
+  background: #f1f5f9;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+}
+.mini-tab {
+  border: 0;
+  background: transparent;
+  padding: 5px 9px;
+  border-radius: 7px;
+  font-size: .76rem;
+  font-weight: 700;
+  color: #475569;
+  cursor: pointer;
+}
+.mini-tab.active {
+  background: var(--emerald-600);
+  color: #fff;
 }
 
 /* Forms */
@@ -357,6 +401,7 @@ code {
   color: var(--emerald-700);
   font-weight: 700;
   font-size: .84rem;
+  padding: 2px 4px;
 }
 .btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
@@ -388,15 +433,7 @@ code {
 }
 .alert-error { background: var(--rose-50); color: #9f1239; border: 1px solid #fecdd3; }
 .alert-info { background: var(--sky-50); color: #075985; border: 1px solid #bae6fd; }
-.alert-warn {
-  background: var(--amber-50);
-  color: #92400e;
-  border: 1px solid #fcd34d;
-}
-.modal-foot-actions {
-  flex-wrap: wrap;
-  gap: 8px;
-}
+.alert-warn { background: var(--amber-50); color: #92400e; border: 1px solid #fcd34d; }
 .status-text { font-size: .84rem; color: var(--emerald-700); margin-bottom: 10px; }
 
 /* Dropzone & Photo Grid */
@@ -455,10 +492,7 @@ code {
   padding: 12px;
   background: var(--surface-alt);
 }
-.item-row-card.is-dup {
-  border-color: #f59e0b;
-  background: var(--amber-50);
-}
+.item-row-card.is-dup { border-color: #f59e0b; background: var(--amber-50); }
 .item-row-top {
   display: flex;
   align-items: center;
@@ -500,11 +534,18 @@ code {
   font-size: .78rem;
   font-weight: 700;
   color: var(--muted);
-  padding: 10px 4px 6px;
-  border-bottom: 1px solid #f1f5f9;
+  padding: 12px 6px 7px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+  border-radius: 8px 8px 0 0;
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
+  gap: 4px 12px;
 }
+.tx-date-title { display: inline-flex; align-items: center; gap: 6px; color: #334155; }
+.tx-date-totals { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; font-weight: 700; }
 .tx-row {
   display: flex;
   align-items: center;
@@ -529,6 +570,32 @@ code {
 /* Filters & Summary Bar */
 .filter-card { padding: 12px; }
 .filter-grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.date-chip-row {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.date-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--emerald-50);
+  color: var(--emerald-700);
+  border: 1px solid #6ee7b7;
+  font-size: .8rem;
+  font-weight: 700;
+}
+.date-chip button {
+  border: 0;
+  background: transparent;
+  color: var(--emerald-700);
+  font-weight: 800;
+  cursor: pointer;
+  padding: 0 2px;
+}
 .mini-summary-bar {
   display: flex;
   flex-wrap: wrap;
@@ -552,15 +619,16 @@ table.data-table {
   text-align: left;
   white-space: nowrap;
 }
-.data-table th { font-size: .76rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; background: var(--surface-alt); }
+.data-table th { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; background: var(--surface-alt); }
 .data-table td.num, .data-table th.num { text-align: right; }
+.data-table tr.daily-row-click { cursor: pointer; }
+.data-table tr.daily-row-click:hover td { background: #f8fafc; }
+.data-table tr.is-today td { background: #f0fdf4; }
+.data-table tr.is-today:hover td { background: #dcfce7; }
+.sub-delta { display: block; font-size: .72rem; font-weight: 600; }
 
 /* Cards Grid (Pos Khusus & Arsip) */
-.cards-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 12px;
-}
+.cards-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
 .special-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -596,6 +664,7 @@ table.data-table {
 .modal-backdrop { position: absolute; inset: 0; background: rgba(15, 23, 42, .52); }
 .modal-sheet, .modal-dialog {
   position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 620px;
   max-height: 88dvh;
@@ -616,6 +685,8 @@ table.data-table {
   border-bottom: 1px solid var(--border);
 }
 .modal-foot { border-bottom: 0; border-top: 1px solid var(--border); }
+.modal-foot-actions { flex-wrap: wrap; gap: 8px; }
+.modal-foot button { min-height: 40px; }
 .modal-head h3 { margin: 0; font-size: 1rem; }
 .modal-body { padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 .receipt-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
@@ -624,6 +695,7 @@ table.data-table {
 /* Lightbox */
 .lightbox-wrap {
   position: relative;
+  z-index: 1;
   max-width: 94vw;
   max-height: 90dvh;
   display: flex;
@@ -675,7 +747,7 @@ table.data-table {
   font-size: .9rem;
 }
 
-/* TABLET LANDSCAPE & DESKTOP (>= 900px) */
+/* Responsive Tablet Landscape & Desktop */
 @media (min-width: 720px) {
   .form-grid-2 { grid-template-columns: 1fr 1fr; }
   .filter-grid { grid-template-columns: 1.5fr 1fr 1fr auto; }
