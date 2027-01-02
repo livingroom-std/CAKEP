@@ -8,9 +8,9 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=3" />
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script defer src="./app.js"></script>
+  <script defer src="./app.js?v=3"></script>
 </head>
 <body>
 
@@ -66,27 +66,27 @@
         </div>
       </div>
       <nav class="nav-list">
-        <button class="nav-item active" data-nav="dashboard">
+        <button type="button" class="nav-item active" data-nav="dashboard">
           <span class="nav-ico">⌂</span><span>Beranda</span>
         </button>
-        <button class="nav-item" data-nav="input">
+        <button type="button" class="nav-item" data-nav="input">
           <span class="nav-ico">＋</span><span>Catat &amp; Scan</span>
         </button>
-        <button class="nav-item" data-nav="riwayat">
-          <span class="nav-ico">≡</span><span>Riwayat &amp; MoM</span>
+        <button type="button" class="nav-item" data-nav="riwayat">
+          <span class="nav-ico">≡</span><span>Riwayat &amp; Harian</span>
         </button>
-        <button class="nav-item" data-nav="pos-khusus">
+        <button type="button" class="nav-item" data-nav="pos-khusus">
           <span class="nav-ico">◎</span><span>Saving &amp; Hutang</span>
         </button>
-        <button class="nav-item" data-nav="arsip">
+        <button type="button" class="nav-item" data-nav="arsip">
           <span class="nav-ico">▤</span><span>Arsip Struk</span>
         </button>
-        <button class="nav-item" data-nav="settings">
+        <button type="button" class="nav-item" data-nav="settings">
           <span class="nav-ico">⚙</span><span>Pengaturan</span>
         </button>
       </nav>
       <div class="sidebar-footer">
-        <button id="sidebar-lock" class="btn btn-ghost btn-block btn-sm">Kunci Aplikasi</button>
+        <button type="button" id="sidebar-lock" class="btn btn-ghost btn-block btn-sm">Kunci Aplikasi</button>
       </div>
     </aside>
 
@@ -99,19 +99,42 @@
         <div class="topbar-controls">
           <select id="year-select" class="ctrl-select" aria-label="Pilih tahun"></select>
           <select id="month-select" class="ctrl-select" aria-label="Pilih bulan"></select>
-          <button id="btn-sync" class="btn-icon" title="Sinkron ulang data" aria-label="Sinkron ulang">↻</button>
-          <button id="btn-quick-scan" class="btn btn-primary btn-sm desktop-only">Scan Struk</button>
-          <button id="btn-lock" class="btn-icon mobile-only" title="Kunci aplikasi" aria-label="Kunci aplikasi">🔒</button>
+          <button type="button" id="btn-sync" class="btn-icon" title="Sinkron ulang data" aria-label="Sinkron ulang">↻</button>
+          <button type="button" id="btn-quick-scan" class="btn btn-primary btn-sm desktop-only">Scan Struk</button>
+          <button type="button" id="btn-lock" class="btn-icon mobile-only" title="Kunci aplikasi" aria-label="Kunci aplikasi">🔒</button>
         </div>
       </header>
 
       <main class="content">
         <!-- VIEW 1: BERANDA -->
         <section id="view-dashboard" class="view">
+          <div class="section-head-row">
+            <div class="section-label">Hari Ini <span id="dash-today-label" class="muted"></span></div>
+            <button type="button" id="btn-goto-daily" class="btn-link">Lihat Rekap Harian →</button>
+          </div>
+          <div id="dash-today-kpis" class="kpi-grid"></div>
+
+          <div class="section-label">Ringkasan Periode Terpilih</div>
           <div id="dash-kpis" class="kpi-grid"></div>
 
           <div class="section-label">Saldo Akumulasi (Sepanjang Waktu)</div>
           <div id="dash-kumulatif" class="kumulatif-grid"></div>
+
+          <div class="card">
+            <div class="card-head head-wrap">
+              <h3>Arus Kas Harian</h3>
+              <div id="chart-daily-range" class="mini-tabs">
+                <button type="button" class="mini-tab" data-daily-chart="7">7H</button>
+                <button type="button" class="mini-tab active" data-daily-chart="14">14H</button>
+                <button type="button" class="mini-tab" data-daily-chart="30">30H</button>
+                <button type="button" class="mini-tab" data-daily-chart="month">Bulan</button>
+              </div>
+            </div>
+            <div class="chart-box chart-box-daily">
+              <canvas id="chart-daily"></canvas>
+              <div id="chart-daily-fallback" class="chart-fallback hidden"></div>
+            </div>
+          </div>
 
           <div class="charts-grid">
             <div class="card">
@@ -139,7 +162,7 @@
           <div class="card">
             <div class="card-head">
               <h3>Transaksi Terbaru</h3>
-              <button class="btn-link" data-nav="riwayat">Lihat semua →</button>
+              <button type="button" class="btn-link" data-nav="riwayat">Lihat semua →</button>
             </div>
             <div id="dash-recent" class="tx-list"></div>
           </div>
@@ -147,18 +170,18 @@
 
         <!-- VIEW 2: CATAT & SCAN STRUK -->
         <section id="view-input" class="view hidden">
-                  <div id="input-mode-tabs" class="seg-tabs">
-          <div class="seg-tabs">
-            <button class="seg-btn active" data-input-mode="manual">Catat Manual</button>
-            <button class="seg-btn" data-input-mode="scan">Scan Struk (AI)</button>
-            <button class="seg-btn" data-input-mode="json">Tempel JSON</button>
+          <div id="input-mode-tabs" class="seg-tabs">
+            <button type="button" class="seg-btn active" data-input-mode="manual">Catat Manual</button>
+            <button type="button" class="seg-btn" data-input-mode="scan">Scan Struk (AI)</button>
+            <button type="button" class="seg-btn" data-input-mode="json">Tempel JSON</button>
           </div>
 
           <!-- Mode Manual -->
           <div id="panel-manual" class="card">
-          <div id="m-edit-banner" class="alert alert-warn hidden">
+            <div id="m-edit-banner" class="alert alert-warn hidden">
               <strong>Mode Edit Transaksi</strong> — perubahan akan langsung memperbarui data yang sudah tersimpan.
             </div>
+
             <form id="manual-form">
               <div class="form-grid-2">
                 <div class="field">
@@ -228,6 +251,7 @@
             <div class="alert alert-warn">
               <strong>Perhatian privasi:</strong> tutupi data atau info sensitif (nomor kartu, rekening, atau alamat rumah lengkap) sebelum discan.
             </div>
+
             <label for="scan-file-input" class="dropzone" id="scan-dropzone">
               <span class="dropzone-ico">📷</span>
               <strong>Ambil / Pilih Foto Struk</strong>
@@ -253,6 +277,7 @@
             <div class="alert alert-warn">
               <strong>Perhatian privasi:</strong> tutupi data atau info sensitif (nomor kartu, rekening, atau alamat rumah lengkap) sebelum discan.
             </div>
+
             <div class="btn-row">
               <button id="btn-copy-prompt" type="button" class="btn btn-outline">Salin Prompt Struk</button>
               <label for="json-file-input" class="btn btn-ghost">Lampirkan Foto Arsip (Opsional)</label>
@@ -270,7 +295,7 @@
             <button id="btn-parse-json" type="button" class="btn btn-primary btn-block">Baca &amp; Validasi JSON</button>
           </div>
 
-          <!-- Editor Rincian Item & Validator Checksum (dipakai Scan & Tempel JSON) -->
+          <!-- Editor Rincian Item & Validator Checksum -->
           <div id="receipt-editor" class="card hidden">
             <div class="card-head">
               <h3>Validasi &amp; Koreksi Hasil Struk</h3>
@@ -333,7 +358,7 @@
           </div>
         </section>
 
-        <!-- VIEW 3: RIWAYAT & MOM -->
+        <!-- VIEW 3: RIWAYAT, HARIAN & MOM -->
         <section id="view-riwayat" class="view hidden">
           <div class="card filter-card">
             <div class="filter-grid">
@@ -351,16 +376,33 @@
               </select>
               <button id="btn-export-csv" type="button" class="btn btn-outline btn-sm">Export CSV</button>
             </div>
+            <div id="r-date-chip" class="date-chip-row hidden"></div>
             <div id="r-summary" class="mini-summary-bar"></div>
           </div>
 
           <div class="seg-tabs">
-            <button class="seg-btn active" data-r-tab="list">Daftar Transaksi</button>
-            <button class="seg-btn" data-r-tab="mom">Perbandingan MoM</button>
+            <button type="button" class="seg-btn active" data-r-tab="list">Daftar Transaksi</button>
+            <button type="button" class="seg-btn" data-r-tab="daily">Rekap Harian</button>
+            <button type="button" class="seg-btn" data-r-tab="mom">Perbandingan MoM</button>
           </div>
 
           <div id="r-view-list" class="card">
             <div id="r-list-container"></div>
+          </div>
+
+          <div id="r-view-daily" class="card hidden">
+            <div class="card-head head-wrap">
+              <h3>Total Harian &amp; Perbandingan</h3>
+              <div id="daily-range-tabs" class="mini-tabs">
+                <button type="button" class="mini-tab" data-daily-range="7">7 Hari</button>
+                <button type="button" class="mini-tab active" data-daily-range="14">14 Hari</button>
+                <button type="button" class="mini-tab" data-daily-range="30">30 Hari</button>
+                <button type="button" class="mini-tab" data-daily-range="month">Bulan</button>
+              </div>
+            </div>
+            <div id="daily-kpis" class="daily-summary-grid"></div>
+            <p class="muted small" style="margin:0 0 10px">Menghitung seluruh Pemasukan &amp; Pengeluaran. Ketuk baris tanggal untuk melihat rincian transaksinya.</p>
+            <div id="r-daily-container" class="table-wrap"></div>
           </div>
 
           <div id="r-view-mom" class="card hidden">
@@ -378,9 +420,9 @@
           <p id="pk-note" class="muted small"></p>
 
           <div class="seg-tabs">
-            <button class="seg-btn active" data-pk-tab="saving">Saving</button>
-            <button class="seg-btn" data-pk-tab="hutang">Hutang</button>
-            <button class="seg-btn" data-pk-tab="piutang">Piutang</button>
+            <button type="button" class="seg-btn active" data-pk-tab="saving">Saving</button>
+            <button type="button" class="seg-btn" data-pk-tab="hutang">Hutang</button>
+            <button type="button" class="seg-btn" data-pk-tab="piutang">Piutang</button>
           </div>
 
           <div id="pk-list" class="cards-grid"></div>
@@ -435,12 +477,12 @@
 
     <!-- Navigasi Bawah (Mobile) -->
     <nav id="bottom-nav" class="bottom-nav">
-      <button class="bnav-item active" data-nav="dashboard"><span>⌂</span><small>Beranda</small></button>
-      <button class="bnav-item" data-nav="riwayat"><span>≡</span><small>Riwayat</small></button>
-      <button class="bnav-item bnav-fab" data-nav="input"><span>＋</span><small>Catat</small></button>
-      <button class="bnav-item" data-nav="pos-khusus"><span>◎</span><small>Saving</small></button>
-      <button class="bnav-item" data-nav="arsip"><span>▤</span><small>Arsip</small></button>
-      <button class="bnav-item" data-nav="settings"><span>⚙</span><small>Atur</small></button>
+      <button type="button" class="bnav-item active" data-nav="dashboard"><span>⌂</span><small>Beranda</small></button>
+      <button type="button" class="bnav-item" data-nav="riwayat"><span>≡</span><small>Riwayat</small></button>
+      <button type="button" class="bnav-item bnav-fab" data-nav="input"><span>＋</span><small>Catat</small></button>
+      <button type="button" class="bnav-item" data-nav="pos-khusus"><span>◎</span><small>Saving</small></button>
+      <button type="button" class="bnav-item" data-nav="arsip"><span>▤</span><small>Arsip</small></button>
+      <button type="button" class="bnav-item" data-nav="settings"><span>⚙</span><small>Atur</small></button>
     </nav>
   </div>
 
@@ -450,16 +492,19 @@
     <div class="modal-sheet">
       <div class="modal-head">
         <h3 id="detail-title">Detail Transaksi</h3>
-        <button id="btn-close-detail" class="btn-icon" aria-label="Tutup">✕</button>
+        <button type="button" id="btn-close-detail" class="btn-icon" aria-label="Tutup">✕</button>
       </div>
       <div id="detail-body" class="modal-body"></div>
-        <div class="modal-foot modal-foot-actions">
-        <button id="btn-detail-delete" class="btn btn-danger-outline">Hapus</button>
+      <div class="modal-foot modal-foot-actions">
+        <button type="button" id="btn-detail-delete" class="btn btn-danger-outline">Hapus</button>
         <div class="btn-row">
-          <button id="btn-detail-edit" class="btn btn-outline">Edit</button>
-          <button class="btn btn-primary" data-close="detail-modal">Tutup</button>
+          <button type="button" id="btn-detail-edit" class="btn btn-outline">Edit</button>
+          <button type="button" class="btn btn-primary" data-close="detail-modal">Tutup</button>
         </div>
       </div>
+    </div>
+  </div>
+
   <!-- MODAL KONFIRMASI -->
   <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" data-close="confirm-modal"></div>
@@ -467,8 +512,8 @@
       <h3 id="confirm-title">Konfirmasi</h3>
       <p id="confirm-message"></p>
       <div class="btn-row justify-end">
-        <button id="btn-confirm-cancel" class="btn btn-ghost">Batal</button>
-        <button id="btn-confirm-ok" class="btn btn-danger">Ya, Lanjutkan</button>
+        <button type="button" id="btn-confirm-cancel" class="btn btn-ghost">Batal</button>
+        <button type="button" id="btn-confirm-ok" class="btn btn-danger">Ya, Lanjutkan</button>
       </div>
     </div>
   </div>
@@ -477,7 +522,7 @@
   <div id="lightbox-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" data-close="lightbox-modal"></div>
     <div class="lightbox-wrap">
-      <button id="btn-close-lightbox" class="lightbox-close" aria-label="Tutup">✕</button>
+      <button type="button" id="btn-close-lightbox" class="lightbox-close" aria-label="Tutup">✕</button>
       <img id="lightbox-img" alt="Foto struk belanja" />
       <div id="lightbox-caption" class="lightbox-caption"></div>
     </div>
