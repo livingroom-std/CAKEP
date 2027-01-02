@@ -72,6 +72,8 @@
     // Cache foto base64 dari Drive selama sesi aktif
     imageCache: new Map(),
     detailTxId: null,
+    editingManualTx: null,
+    returnView: 'riwayat',
     charts: { cashflow: null, expense: null },
   };
 
@@ -346,7 +348,148 @@
     }).join('');
   }
 
+    function resetManualForm() {
+    $('m-jumlah').value = '';
+    $('m-jumlah-preview').textContent = 'Rp 0';
+    $('m-uraian').value = '';
+    $('m-keterangan').value = '';
+    $('m-pihak').value = '';
+    $('m-jatuh-tempo').value = '';
+    $('m-tanggal').value = todayJakarta();
+  }
+
+  function exitEditUi() {
+    const wasManual = Boolean(state.editingManualTx);
+    state.editingManualTx = null;
+    $('m-edit-banner').classList.add('hidden');
+    $('m-cancel-edit').classList.add('hidden');
+    $('m-submit').textContent = 'Simpan Transaksi';
+    $('btn-save-receipt').textContent = 'Simpan & Arsipkan Struk';
+    $('btn-cancel-receipt').textContent = 'Batal';
+    $('input-mode-tabs').classList.remove('hidden');
+    if (wasManual) resetManualForm();
+  }
+
+  function startEditTransaction(txId) {
+    const tx = state.transactions.find(t => String(t.id) === String(txId));
+    if (!tx) {
+      toast('Data transaksi tidak ditemukan.', 'err');
+      return;
+    }
+
+    state.returnView = state.activeView || 'riwayat';
+    const items = state.transaction_items
+      .filter(it => String(it.transaction_id) === String(tx.id))
+      .sort((a, b) => (Number(a.urutan) || 0) - (Number(b.urutan) || 0));
+
+    switchView('input');
+
+    // Jika transaksi punya rincian item struk, buka langsung di Editor Struk (lengkap dengan checksum)
+    if (items.length > 0) {
+      const rg = tx.receipt_group_id
+        ? state.receipt_groups.find(g => String(g.id) === String(tx.receipt_group_id))
+        : null;
+      function openReceiptEditor(data, source, badgeText, editMeta = null) {
+    const defaultCat = (editMeta && editMeta.categoryId) || matchCategoryId(data.suggested_pos || '');
+    const items = Array.isArray(data.items) ? data.items.map(it => {
+      const qty = parseDecimal(it.qty);
+      const harga = Math.round(Number(it.harga_satuan) || 0);
+      const disc = Math.round(Number(it.diskon_item) || 0);
+      const sub = editMeta
+        ? Math.round(Number(it.subtotal) || 0)
+        : (Number(it.subtotal) > 0 ? Math.round(Number(it.subtotal)) : Math.max(0, Math.round(qty * harga - disc)));
+      return {
+        nama_item: String(it.nama_item || ''),
+        qty,
+        satuan: String(it.satuan || 'pcs'),
+        harga_satuan: harga,
+        diskon_item: disc,
+        subtotal: sub,
+        category_id: it.category_id || matchCategoryId(it.saran_pos || data.suggested_pos || '') || defaultCat,
+        is_duplikat_curiga: Boolean(it.duplikat_curiga || it.is_duplikat_curiga),
+      };
+    }) : [];
+
+    state.receiptDraft = {
+      source,
+      toko: String(data.toko || ''),
+      tanggal: normDate(data.tanggal) || todayJakarta(),
+      category_id: defaultCat,
+      diskon_total: Math.round(Number(data.diskon_total) || 0),
+      pajak_biaya: Math.round(Number(data.pajak_biaya) || 0),
+      total_struk: Math.round(Number(data.total_struk) || 0),
+      note: String(data.catatan_pembacaan || ''),
+      items,
+      editingTxId: editMeta ? editMeta.txId : null,
+      editingGroupId: editMeta ? (editMeta.receiptGroupId || '') : '',
+    };
+
+    $('re-source-badge').textContent = badgeText;
+    $('re-toko').value = state.receiptDraft.toko;
+    $('re-tanggal').value = state.receiptDraft.tanggal;
+    fillCategorySelect($('re-cat'), 'pengeluaran', defaultCat);
+    $('re-diskon').value = state.receiptDraft.diskon_total;
+    $('re-pajak').value = state.receiptDraft.pajak_biaya;
+    $('re-total-struk').value = state.receiptDraft.total_struk;
+    $('re-accept-diff').checked = Boolean(editMeta && editMeta.acceptDiff);
+    $('re-save-status').classList.add('hidden');
+    $('btn-save-receipt').textContent = editMeta ? 'Simpan Perubahan' : 'Simpan & Arsipkan Struk';
+    $('btn-cancel-receipt').textContent = editMeta ? 'Batal Edit' : 'Batal';
+
+    if (editMeta) {
+      $('input-mode-tabs').classList.add('hidden');
+      $('panel-manual').classList.add('hidden');
+      $('panel-scan').classList.add('hidden');
+      $('panel-json').classList.add('hidden');
+    }
+
+    if (state.receiptDraft.note) {
+      $('re-note').textContent = editMeta ? state.receiptDraft.note : ('Catatan AI: ' + state.receiptDraft.note);
+      $('re-note').classList.remove('hidden');
+    } else {
+      $('re-note').classList.add('hidden');
+    }
+
+    $('receipt-editor').classList.remove('hidden');
+    renderReceiptItems();
+    updateChecksum();
+    $('receipt-editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+    // Transaksi manual / tanpa item: buka di form Catat Manual
+    switchInputMode('manual');
+    state.editingManualTx = tx;
+    $('input-mode-tabs').classList.add('hidden');
+    $('m-edit-banner').classList.remove('hidden');
+    $('m-cancel-edit').classList.remove('hidden');
+    $('m-submit').textContent = 'Simpan Perubahan';
+
+    $('m-menu').value = tx.menu;
+    refreshManualCategories(true);
+    if (tx.arah) $('m-arah').value = tx.arah;
+    if (tx.category_id) $('m-cat').value = tx.category_id;
+    $('m-tanggal').value = normDate(tx.tanggal) || todayJakarta();
+    const nominal = Math.round(Number(tx.jumlah) || 0);
+    $('m-jumlah').value = String(nominal);
+    $('m-jumlah-preview').textContent = formatRp(nominal);
+    $('m-uraian').value = tx.uraian || '';
+    $('m-pihak').value = tx.pihak || '';
+    $('m-jatuh-tempo').value = normDate(tx.jatuh_tempo) || '';
+    $('m-keterangan').value = tx.keterangan || '';
+    $('m-jumlah').focus();
+  }
+
   function switchView(view) {
+    if (view !== 'input' && (state.editingManualTx || (state.receiptDraft && state.receiptDraft.editingTxId))) {
+      const wasReceiptEdit = Boolean(state.receiptDraft && state.receiptDraft.editingTxId);
+      exitEditUi();
+    if (wasReceiptEdit) {
+        state.receiptDraft = null;
+        $('receipt-editor').classList.add('hidden');
+      }
+    switchInputMode(state.inputMode);
+    }
+    
     state.activeView = view;
     $('page-title').textContent = PAGE_TITLES[view] || 'CAKEP';
     document.querySelectorAll('.view').forEach(el => el.classList.add('hidden'));
@@ -603,6 +746,7 @@
   }
 
   function prefillManual(menu, arah, categoryId, pihak = '') {
+    exitEditUi();
     switchView('input');
     switchInputMode('manual');
     $('m-menu').value = menu;
@@ -615,6 +759,7 @@
   }
 
   async function handleManualSubmit(e) {
+     async function handleManualSubmit(e) {
     e.preventDefault();
     const menu = $('m-menu').value;
     const categoryId = $('m-cat').value;
@@ -624,41 +769,57 @@
       return;
     }
 
+    const editingTx = state.editingManualTx;
+    const isEdit = Boolean(editingTx);
     const btn = $('m-submit');
     btn.disabled = true;
     btn.textContent = 'Menyimpan...';
     try {
       const tgl = $('m-tanggal').value || todayJakarta();
-      await apiCall({
-        action: 'save_transaction',
+      const uraian = $('m-uraian').value.trim();
+      const pihak = (menu === 'hutang' || menu === 'piutang') ? $('m-pihak').value.trim() : '';
+      const jatuhTempo = (menu === 'hutang' || menu === 'piutang') ? ($('m-jatuh-tempo').value || '') : '';
+
+      const payload = {
+        action: isEdit ? 'update_transaction' : 'save_transaction',
         transaction: {
-          id: makeUuid(),
+          id: isEdit ? editingTx.id : makeUuid(),
           tanggal: tgl,
           menu,
           category_id: categoryId,
           arah: $('m-arah').value,
-          uraian: $('m-uraian').value.trim(),
+          uraian,
           jumlah,
-          subtotal_item: null,
-          diskon_total: 0,
-          pajak_biaya: 0,
+          subtotal_item: isEdit ? undefined : null,
+          diskon_total: isEdit ? undefined : 0,
+          pajak_biaya: isEdit ? undefined : 0,
           keterangan: $('m-keterangan').value.trim(),
-          pihak: $('m-pihak').value.trim(),
-          jatuh_tempo: $('m-jatuh-tempo').value || '',
-          sumber: 'manual',
-          receipt_group_id: '',
+          pihak,
+          jatuh_tempo: jatuhTempo,
+          sumber: isEdit ? (editingTx.sumber || 'manual') : 'manual',
+          receipt_group_id: isEdit ? (editingTx.receipt_group_id || '') : '',
         },
-        items: [],
-      });
-      $('m-jumlah').value = '';
-      $('m-jumlah-preview').textContent = 'Rp 0';
-      $('m-uraian').value = '';
-      $('m-keterangan').value = '';
-      $('m-pihak').value = '';
-      $('m-jatuh-tempo').value = '';
-      toast('Transaksi berhasil disimpan!', 'ok');
+      };
+
+      if (!isEdit) {
+        payload.items = [];
+      } else if (editingTx.receipt_group_id) {
+        payload.receipt_group = { toko: uraian, tanggal_struk: tgl, total_struk: jumlah };
+      }
+
+      await apiCall(payload);
       const savedYear = Number(tgl.slice(0, 4));
-      await syncData(true);
+      if (isEdit) {
+        const backTo = state.returnView || 'riwayat';
+        exitEditUi();
+        toast('Perubahan transaksi disimpan!', 'ok');
+        await syncData(true);
+        switchView(backTo);
+      } else {
+        resetManualForm();
+        toast('Transaksi berhasil disimpan!', 'ok');
+        await syncData(true);
+      }
       if (savedYear !== state.year && savedYear !== state.year - 1) {
         toast(`Tersimpan di tahun ${savedYear}. Ganti filter tahun untuk melihatnya.`, 'ok');
       }
@@ -666,9 +827,10 @@
       toast(err.message, 'err');
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Simpan Transaksi';
+      btn.textContent = state.editingManualTx ? 'Simpan Perubahan' : 'Simpan Transaksi';
     }
   }
+
 
   // Kompresi gambar di sisi perangkat (aman untuk Android 10 & Android 16)
   function compressImage(file, maxWidth = 1280, quality = 0.78) {
@@ -1019,6 +1181,59 @@
       const bulan = tanggal.slice(5, 7);
       const catId = $('re-cat').value || matchCategoryId('');
       const toko = $('re-toko').value.trim() || 'Belanja Struk';
+      if (d.editingTxId) {
+        st.textContent = 'Menyimpan perubahan transaksi & rincian item...';
+        await apiCall({
+          action: 'update_transaction',
+          transaction: {
+            id: d.editingTxId,
+            tanggal,
+            menu: 'pengeluaran',
+            category_id: catId,
+            arah: 'keluar',
+            uraian: toko,
+            jumlah: finalTotal,
+            subtotal_item: c.sumItems,
+            diskon_total: c.disc,
+            pajak_biaya: c.tax,
+            keterangan: d.items.length ? `${d.items.length} item (${d.source})` : '',
+            pihak: '',
+            jatuh_tempo: '',
+            sumber: d.source,
+            receipt_group_id: d.editingGroupId || '',
+          },
+          receipt_group: d.editingGroupId ? {
+            toko,
+            tanggal_struk: tanggal,
+            total_struk: finalTotal,
+            status_koreksi: c.diff === 0 ? 'terverifikasi' : 'selisih_diterima',
+          } : null,
+          items: d.items.map(it => ({
+            category_id: it.category_id || catId,
+            nama_item: it.nama_item,
+            qty: it.qty,
+            satuan: it.satuan,
+            harga_satuan: it.harga_satuan,
+            diskon_item: it.diskon_item,
+            subtotal: it.subtotal,
+            is_duplikat_curiga: Boolean(it.is_duplikat_curiga),
+          })),
+        });
+
+        const backTo = state.returnView || 'riwayat';
+        const savedYear = Number(tanggal.slice(0, 4));
+        state.receiptDraft = null;
+        $('receipt-editor').classList.add('hidden');
+        exitEditUi();
+        switchInputMode(state.inputMode);
+        toast('Perubahan transaksi struk disimpan!', 'ok');
+        await syncData(true);
+        switchView(backTo);
+        if (savedYear !== state.year && savedYear !== state.year - 1) {
+          toast(`Tersimpan di tahun ${savedYear}. Ganti filter tahun untuk melihatnya.`, 'ok');
+        }
+        return;
+      }
 
       let receiptGroupId = '';
       const uploadedFiles = [];
@@ -1112,6 +1327,9 @@
       toast('Gagal menyimpan struk. Foto yang sudah terunggah tidak hilang saat dicoba ulang.', 'err');
     } finally {
       btn.disabled = false;
+      btn.textContent = (state.receiptDraft && state.receiptDraft.editingTxId)
+        ? 'Simpan Perubahan'
+        : 'Simpan & Arsipkan Struk';
     }
   }
 
@@ -1448,6 +1666,7 @@
 
     $('detail-title').textContent = tx.uraian || catLabel(c);
     $('btn-detail-delete').classList.remove('hidden');
+    $('btn-detail-edit').classList.remove('hidden');
 
     let html = `
       <div class="meta-rows">
@@ -1496,6 +1715,7 @@
   function openReceiptOnlyModal(groupId) {
     state.detailTxId = null;
     $('btn-detail-delete').classList.add('hidden');
+    $('btn-detail-edit').classList.add('hidden');
     const g = state.receipt_groups.find(x => String(x.id) === String(groupId));
     $('detail-title').textContent = g ? (g.toko || 'Arsip Struk') : 'Arsip Struk';
     $('detail-body').innerHTML = `<div id="detail-receipt-photos"></div>`;
@@ -1626,8 +1846,14 @@
       }
     };
     $('btn-cancel-receipt').onclick = () => {
+      const wasEditing = Boolean(state.receiptDraft && state.receiptDraft.editingTxId);
       state.receiptDraft = null;
       $('receipt-editor').classList.add('hidden');
+      if (wasEditing) {
+        exitEditUi();
+        switchInputMode(state.inputMode);
+        switchView(state.returnView || 'riwayat');
+      }
     };
     $('btn-save-receipt').onclick = saveReceiptTransaction;
 
@@ -1695,6 +1921,16 @@
     $('btn-close-detail').onclick = () => $('detail-modal').classList.add('hidden');
     $('btn-close-lightbox').onclick = () => $('lightbox-modal').classList.add('hidden');
     $('btn-detail-delete').onclick = async () => {
+      $('m-cancel-edit').onclick = () => {
+      exitEditUi();
+      switchView(state.returnView || 'riwayat');
+    };
+    $('btn-detail-edit').onclick = () => {
+      if (!state.detailTxId) return;
+      const txId = state.detailTxId;
+      $('detail-modal').classList.add('hidden');
+      startEditTransaction(txId);
+    };
       if (!state.detailTxId) return;
       const ok = await showConfirm(
         'Hapus Transaksi?',
